@@ -1,0 +1,85 @@
+import SwiftUI
+
+struct SettingsView: View {
+    static let windowID = "settings"
+
+    @Bindable var timer: TimerModel
+
+    var body: some View {
+        TabView {
+            Tab("Timer", systemImage: "timer") {
+                timerSettings
+            }
+            Tab("Menu Bar", systemImage: "menubar.rectangle") {
+                menuBarSettings
+            }
+            Tab("Appearance", systemImage: "circle.lefthalf.filled") {
+                appearanceSettings
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .formStyle(.grouped)
+        .frame(minWidth: 480, minHeight: 236)
+    }
+
+    private var timerSettings: some View {
+        Form {
+            Toggle(isOn: $timer.pausesDuringSleep) {
+                settingLabel("Pause during sleep", detail: "Count time only while your Mac is awake.")
+            }
+
+            Toggle(isOn: notificationPreference) {
+                settingLabel(
+                    "Timer notifications",
+                    detail: timer.notificationMessage ?? "Show a macOS alert when the timer ends."
+                )
+            }
+            .disabled(timer.requestingNotificationPermission)
+        }
+        .toggleStyle(.switch)
+    }
+
+    private var menuBarSettings: some View {
+        Form {
+            Section("Time format") {
+                Picker("Time format", selection: $timer.menuBarTimeFormat) {
+                    ForEach(MenuBarTimeFormat.allCases, id: \.self) { format in
+                        Text("\(format.title) · \(format.label(for: 8_400))").tag(format)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+            }
+        }
+    }
+
+    private var appearanceSettings: some View {
+        Form {
+            Picker("Color scheme", selection: $timer.appearance) {
+                Text("System").tag(AppAppearance.system)
+                Text("Light").tag(AppAppearance.light)
+                Text("Dark").tag(AppAppearance.dark)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private var notificationPreference: Binding<Bool> {
+        Binding(
+            get: { timer.notificationsEnabled },
+            set: { enabled in Task { await timer.setNotificationsEnabled(enabled) } }
+        )
+    }
+
+    private func settingLabel(_ title: LocalizedStringKey, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.body.weight(.medium))
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

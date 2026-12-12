@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+.agent/
+.DS_Store

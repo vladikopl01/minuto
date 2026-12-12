@@ -1,0 +1,275 @@
+import AppKit
+import SwiftUI
+
+private let timerDigits = Font.system(size: 52, weight: .semibold, design: .rounded).monospacedDigit()
+private let readoutHeight: CGFloat = 88
+private let accessoryHeight: CGFloat = 28
+
+struct TimerPopover: View {
+    @Environment(\.openWindow) private var openWindow
+    @Bindable var timer: TimerModel
+    @FocusState private var editingDuration: Bool
+
+    var body: some View {
+        VStack(spacing: 16) {
+            timerSection
+
+            Divider()
+
+            VStack(spacing: 8) {
+                SessionStats(records: timer.records)
+
+                if let error = timer.historyError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            footer
+        }
+        .padding(18)
+        .frame(width: 312)
+    }
+
+    private var timerSection: some View {
+        VStack(spacing: 10) {
+            Group {
+                if let run = timer.run {
+                    Text(run.deadline == nil ? "Paused" : "Time remaining")
+                } else if timer.didComplete {
+                    Label("Timer complete", systemImage: "checkmark.circle.fill")
+                } else {
+                    Text("Duration")
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+
+            if let run = timer.run {
+                CountdownReadout(run: run)
+            } else {
+                durationEditor
+            }
+
+            timerControls
+        }
+    }
+
+    private var durationEditor: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 14) {
+                stepButton(by: -1)
+                durationField
+                stepButton(by: 1)
+            }
+
+            ControlGroup {
+                ForEach([-10, -5, 5, 10], id: \.self) { change in
+                    quickAdjustment(by: change)
+                }
+            }
+            .controlSize(.small)
+            .frame(height: accessoryHeight)
+
+            if !timer.durationInput.isEmpty && timer.inputMinutes == nil {
+                Text("Enter a positive duration in whole minutes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func quickAdjustment(by change: Int) -> some View {
+        let sign = change < 0 ? "−" : "+"
+        let minutes = abs(change)
+
+        return Button("\(sign)\(minutes) min") {
+            timer.adjustDuration(by: change)
+        }
+        .accessibilityLabel(change < 0 ? "Subtract \(minutes) minutes" : "Add \(minutes) minutes")
+        .disabled(change < 0 && timer.inputMinutes == 1)
+    }
+
+    private var durationField: some View {
+        let shape = RoundedRectangle(cornerRadius: 14)
+
+        return VStack(spacing: 0) {
+            TextField("Minutes", text: $timer.durationInput, prompt: Text("–"))
+                .font(timerDigits)
+                .multilineTextAlignment(.center)
+                .textFieldStyle(.plain)
+                .focused($editingDuration)
+                .accessibilityLabel("Duration in minutes")
+                .onSubmit(start)
+
+            Text("minutes")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 8)
+        .frame(width: 148, height: readoutHeight)
+        .background(.fill.quaternary, in: shape)
+        .overlay {
+            shape.strokeBorder(editingDuration ? Color.accentColor : Color.primary.opacity(0.10))
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func stepButton(by change: Int) -> some View {
+        let label = change < 0 ? "Subtract one minute" : "Add one minute"
+
+        return Button {
+            timer.adjustDuration(by: change)
+        } label: {
+            Image(systemName: change < 0 ? "minus" : "plus")
+                .frame(width: 22, height: 24)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .buttonRepeatBehavior(.enabled)
+        .disabled(change < 0 && timer.inputMinutes == 1)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
+    private var timerControls: some View {
+        HStack(spacing: 8) {
+            if let run = timer.run {
+                let paused = run.deadline == nil
+
+                Button {
+                    if paused {
+                        timer.resume()
+                    } else {
+                        timer.pause()
+                    }
+                } label: {
+                    Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    timer.stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                        .frame(minWidth: 56, minHeight: 24)
+                }
+                .buttonStyle(.bordered)
+            } else {
+                Button(action: start) {
+                    Label("Start Timer", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(timer.inputMinutes == nil)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .controlSize(.large)
+        .buttonBorderShape(.roundedRectangle(radius: 10))
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Button {
+                openWindow(id: SettingsView.windowID)
+                // Opening a window from the menu bar doesn’t activate the app.
+                NSApplication.shared.activate(ignoringOtherApps: true)
+            } label: {
+                Label("Settings", systemImage: "gearshape")
+                    .frame(maxWidth: .infinity, minHeight: 20)
+            }
+            .keyboardShortcut(",")
+
+            Button(action: timer.quit) {
+                Label("Quit", systemImage: "power")
+                    .frame(maxWidth: .infinity, minHeight: 20)
+            }
+            .keyboardShortcut("q")
+            .accessibilityLabel("Quit Minuto")
+        }
+        .labelStyle(.titleAndIcon)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 8))
+    }
+
+    private func start() {
+        guard timer.inputMinutes != nil else { return }
+        editingDuration = false
+        timer.start()
+    }
+}
+
+private struct CountdownReadout: View {
+    let run: TimerRun
+
+    var body: some View {
+        if run.deadline != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in readout }
+        } else {
+            readout
+        }
+    }
+
+    private var readout: some View {
+        let now = ClockReading()
+        let remaining = TimerText.clock(TimerText.roundedUpSeconds(run.remaining(at: now)))
+        let elapsedSeconds = run.elapsed(at: now).components.seconds
+        let elapsed = TimerText.clock(elapsedSeconds)
+
+        return VStack(spacing: 8) {
+            VStack(spacing: 0) {
+                Text(remaining)
+                    .font(timerDigits)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .accessibilityLabel("Time remaining")
+                    .accessibilityValue(remaining)
+
+                Text("\(elapsed) elapsed")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: readoutHeight)
+
+            ProgressView(value: Double(elapsedSeconds), total: Double(run.duration.components.seconds))
+                .progressViewStyle(.linear)
+                .controlSize(.small)
+                .frame(height: accessoryHeight)
+                .accessibilityLabel("Timer progress")
+        }
+    }
+}
+
+private struct SessionStats: View {
+    let records: [SessionRecord]
+
+    var body: some View {
+        let totals = SessionTotals(records: records)
+
+        HStack(spacing: 8) {
+            stat("Previous", value: records.last.map { TimerText.clock($0.elapsedSeconds) } ?? "—")
+            stat("Today", value: TimerText.compact(totals.today))
+            stat("All time", value: TimerText.compact(totals.allTime))
+        }
+    }
+
+    private func stat(_ label: String, value: String) -> some View {
+        VStack(spacing: 4) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}

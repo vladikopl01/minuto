@@ -1,0 +1,68 @@
+import SwiftUI
+
+@main
+struct MinutoApp: App {
+    @State private var timer = TimerModel()
+
+    var body: some Scene {
+        MenuBarExtra {
+            TimerPopover(timer: timer)
+                .preferredColorScheme(timer.appearance.colorScheme)
+        } label: {
+            TimerMenuBarLabel(timer: timer)
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("Minuto Settings", id: SettingsView.windowID) {
+            SettingsView(timer: timer)
+                .preferredColorScheme(timer.appearance.colorScheme)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .defaultPosition(.center)
+        .defaultSize(width: 520, height: 264)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(replacing: .appTermination) {
+                Button("Quit Minuto", action: timer.quit)
+                    .keyboardShortcut("q")
+            }
+        }
+    }
+}
+
+struct TimerMenuBarLabel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+    let timer: TimerModel
+
+    var body: some View {
+        let countdown = timer.menuTime.flatMap { time in
+            Self.countdownImage(icon: timer.menuIcon, time: time, scale: displayScale)
+        }
+        let image = countdown.map(Image.init(nsImage:)) ?? Image(systemName: timer.menuIcon)
+
+        HStack(spacing: 4) {
+            image
+                .symbolEffect(.wiggle, options: .nonRepeating, value: reduceMotion ? 0 : timer.completionCount)
+
+            if countdown == nil, let time = timer.menuTime {
+                Text(verbatim: time).monospacedDigit()
+            }
+        }
+        .accessibilityLabel(timer.menuAccessibilityLabel)
+    }
+
+    // MenuBarExtra strips digit styling from its native text title.
+    static func countdownImage(icon: String, time: String, scale: CGFloat) -> NSImage? {
+        let label = HStack(spacing: 4) {
+            Image(systemName: icon)
+            Text(verbatim: time).monospacedDigit()
+        }
+        let renderer = ImageRenderer(content: label)
+        renderer.scale = scale
+        let image = renderer.nsImage
+        image?.isTemplate = true
+        return image
+    }
+}

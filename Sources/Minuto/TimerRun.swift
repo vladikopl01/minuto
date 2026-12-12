@@ -1,0 +1,81 @@
+struct ClockReading: Sendable {
+    var awake: SuspendingClock.Instant = .now
+    var continuous: ContinuousClock.Instant = .now
+}
+
+enum TimerDeadline: Equatable, Sendable {
+    case awake(SuspendingClock.Instant)
+    case continuous(ContinuousClock.Instant)
+
+    init(after remaining: Duration, pausesDuringSleep: Bool, at now: ClockReading) {
+        if pausesDuringSleep {
+            self = .awake(now.awake.advanced(by: remaining))
+        } else {
+            self = .continuous(now.continuous.advanced(by: remaining))
+        }
+    }
+
+    func remaining(at now: ClockReading = .init()) -> Duration {
+        switch self {
+        case .awake(let end): max(.zero, now.awake.duration(to: end))
+        case .continuous(let end): max(.zero, now.continuous.duration(to: end))
+        }
+    }
+
+    func sleep(untilRemaining remaining: Duration) async throws {
+        let offset = .zero - remaining
+        let tolerance = Duration.milliseconds(50)
+
+        switch self {
+        case .awake(let end):
+            try await SuspendingClock().sleep(until: end.advanced(by: offset), tolerance: tolerance)
+        case .continuous(let end):
+            try await ContinuousClock().sleep(until: end.advanced(by: offset), tolerance: tolerance)
+        }
+    }
+}
+
+struct TimerRun: Equatable, Sendable {
+    private enum State: Equatable, Sendable {
+        case running(TimerDeadline)
+        case paused(Duration)
+    }
+
+    let duration: Duration
+    private var state: State
+
+    init(duration: Duration, pausesDuringSleep: Bool, at now: ClockReading) {
+        self.duration = duration
+        state = .running(TimerDeadline(after: duration, pausesDuringSleep: pausesDuringSleep, at: now))
+    }
+
+    var deadline: TimerDeadline? {
+        if case .running(let deadline) = state { deadline } else { nil }
+    }
+
+    func remaining(at now: ClockReading = .init()) -> Duration {
+        switch state {
+        case .running(let deadline): deadline.remaining(at: now)
+        case .paused(let remaining): remaining
+        }
+    }
+
+    func elapsed(at now: ClockReading = .init()) -> Duration {
+        duration - remaining(at: now)
+    }
+
+    mutating func pause(at now: ClockReading) {
+        state = .paused(remaining(at: now))
+    }
+
+    mutating func resume(pausesDuringSleep: Bool, at now: ClockReading) {
+        guard case .paused(let remaining) = state else { return }
+        state = .running(TimerDeadline(after: remaining, pausesDuringSleep: pausesDuringSleep, at: now))
+    }
+
+    mutating func changeSleepPreference(pausesDuringSleep: Bool, at now: ClockReading) {
+        guard deadline != nil else { return }
+        pause(at: now)
+        resume(pausesDuringSleep: pausesDuringSleep, at: now)
+    }
+}
