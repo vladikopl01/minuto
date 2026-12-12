@@ -9,6 +9,7 @@ struct TimerPopover: View {
     @Environment(\.openWindow) private var openWindow
     @Bindable var timer: TimerModel
     @FocusState private var editingDuration: Bool
+    @State private var isVisible = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -30,6 +31,9 @@ struct TimerPopover: View {
         }
         .padding(18)
         .frame(width: 312)
+        // MenuBarExtra keeps the popover and its timeline alive after dismissal.
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
     }
 
     private var timerSection: some View {
@@ -47,7 +51,7 @@ struct TimerPopover: View {
             .foregroundStyle(.secondary)
 
             if let run = timer.run {
-                CountdownReadout(run: run)
+                CountdownReadout(run: run, isVisible: isVisible)
             } else {
                 durationEditor
             }
@@ -206,9 +210,10 @@ struct TimerPopover: View {
 
 private struct CountdownReadout: View {
     let run: TimerRun
+    let isVisible: Bool
 
     var body: some View {
-        if run.deadline != nil {
+        if isVisible && run.deadline != nil {
             TimelineView(.periodic(from: .now, by: 1)) { _ in readout }
         } else {
             readout
