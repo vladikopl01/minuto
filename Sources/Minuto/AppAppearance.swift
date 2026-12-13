@@ -1,15 +1,15 @@
-import SwiftUI
+import AppKit
 
 enum AppAppearance: String {
     case system
     case light
     case dark
 
-    var colorScheme: ColorScheme? {
+    var nativeAppearance: NSAppearance? {
         switch self {
         case .system: nil
-        case .light: .light
-        case .dark: .dark
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
         }
     }
 }

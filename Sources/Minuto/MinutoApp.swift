@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @main
@@ -13,15 +14,17 @@ struct MinutoApp: App {
     var body: some Scene {
         MenuBarExtra {
             TimerPopover(timer: timer)
-                .preferredColorScheme(timer.appearance.colorScheme)
         } label: {
             TimerMenuBarLabel(timer: timer)
         }
         .menuBarExtraStyle(.window)
+        // The menu bar panel can ignore a view's preferred color scheme.
+        .onChange(of: timer.appearance, initial: true) { _, appearance in
+            NSApplication.shared.appearance = appearance.nativeAppearance
+        }
 
         Window("Minuto Settings", id: SettingsView.windowID) {
             SettingsView(timer: timer)
-                .preferredColorScheme(timer.appearance.colorScheme)
         }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
