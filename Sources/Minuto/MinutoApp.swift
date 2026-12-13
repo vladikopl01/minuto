@@ -29,7 +29,7 @@ struct MinutoApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .defaultPosition(.center)
-        .defaultSize(width: 520, height: 264)
+        .defaultSize(width: 640, height: 264)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appTermination) {

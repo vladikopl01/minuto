@@ -10,9 +10,6 @@ struct SettingsView: View {
             Tab("Timer", systemImage: "timer") {
                 timerSettings
             }
-            Tab("Menu Bar", systemImage: "menubar.rectangle") {
-                menuBarSettings
-            }
             Tab("Appearance", systemImage: "circle.lefthalf.filled") {
                 appearanceSettings
             }
@@ -39,20 +36,6 @@ struct SettingsView: View {
         .toggleStyle(.switch)
     }
 
-    private var menuBarSettings: some View {
-        Form {
-            Section("Time format") {
-                Picker("Time format", selection: $timer.menuBarTimeFormat) {
-                    ForEach(MenuBarTimeFormat.allCases, id: \.self) { format in
-                        Text("\(format.title) · \(format.label(for: 8_400))").tag(format)
-                    }
-                }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
-            }
-        }
-    }
-
     private var appearanceSettings: some View {
         Form {
             Picker("Color scheme", selection: $timer.appearance) {
@@ -61,6 +44,13 @@ struct SettingsView: View {
                 Text("Dark").tag(AppAppearance.dark)
             }
             .pickerStyle(.segmented)
+
+            Picker("Menu bar time format", selection: $timer.menuBarTimeFormat) {
+                ForEach(MenuBarTimeFormat.allCases, id: \.self) { format in
+                    Text("\(format.title) · \(format.label(for: 8_400))").tag(format)
+                }
+            }
+            .pickerStyle(.menu)
         }
     }
 
