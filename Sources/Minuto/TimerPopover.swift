@@ -3,7 +3,6 @@ import SwiftUI
 
 private let timerDigits = Font.system(size: 52, weight: .semibold, design: .rounded).monospacedDigit()
 private let readoutHeight: CGFloat = 88
-private let accessoryHeight: CGFloat = 28
 
 struct TimerPopover: View {
     @Environment(\.openWindow) private var openWindow
@@ -14,8 +13,6 @@ struct TimerPopover: View {
     var body: some View {
         VStack(spacing: 16) {
             timerSection
-
-            Divider()
 
             VStack(spacing: 8) {
                 SessionStats(records: timer.records)
@@ -69,12 +66,12 @@ struct TimerPopover: View {
             }
 
             ControlGroup {
-                ForEach([-10, -5, 5, 10], id: \.self) { change in
+                ForEach([-30, -10, -5, 5, 10, 30], id: \.self) { change in
                     quickAdjustment(by: change)
                 }
             }
             .controlSize(.small)
-            .frame(height: accessoryHeight)
+            .frame(height: 28)
 
             if !timer.durationInput.isEmpty && timer.inputMinutes == nil {
                 Text("Enter a positive duration in whole minutes.")
@@ -85,10 +82,10 @@ struct TimerPopover: View {
     }
 
     private func quickAdjustment(by change: Int) -> some View {
-        let sign = change < 0 ? "−" : "+"
+        let sign = change < 0 ? "-" : "+"
         let minutes = abs(change)
 
-        return Button("\(sign)\(minutes) min") {
+        return Button("\(sign)\(minutes)m") {
             timer.adjustDuration(by: change)
         }
         .accessibilityLabel(change < 0 ? "Subtract \(minutes) minutes" : "Add \(minutes) minutes")
@@ -223,31 +220,22 @@ private struct CountdownReadout: View {
     private var readout: some View {
         let now = ClockReading()
         let remaining = TimerText.clock(TimerText.roundedUpSeconds(run.remaining(at: now)))
-        let elapsedSeconds = run.elapsed(at: now).components.seconds
-        let elapsed = TimerText.clock(elapsedSeconds)
+        let elapsed = TimerText.clock(run.elapsed(at: now).components.seconds)
 
-        return VStack(spacing: 8) {
-            VStack(spacing: 0) {
-                Text(remaining)
-                    .font(timerDigits)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .accessibilityLabel("Time remaining")
-                    .accessibilityValue(remaining)
+        return VStack(spacing: 0) {
+            Text(remaining)
+                .font(timerDigits)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .accessibilityLabel("Time remaining")
+                .accessibilityValue(remaining)
 
-                Text("\(elapsed) elapsed")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: readoutHeight)
-
-            ProgressView(value: Double(elapsedSeconds), total: Double(run.duration.components.seconds))
-                .progressViewStyle(.linear)
-                .controlSize(.small)
-                .frame(height: accessoryHeight)
-                .accessibilityLabel("Timer progress")
+            Text("\(elapsed) elapsed")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: readoutHeight)
     }
 }
 
@@ -270,7 +258,7 @@ private struct SessionStats: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.callout.weight(.semibold).monospacedDigit())
+                .font(.title3.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
