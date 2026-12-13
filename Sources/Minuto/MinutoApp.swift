@@ -2,7 +2,13 @@ import SwiftUI
 
 @main
 struct MinutoApp: App {
-    @State private var timer = TimerModel()
+    @State private var timer: TimerModel
+
+    init() {
+        let timer = TimerModel()
+        timer.observeSystemEvents()
+        _timer = State(initialValue: timer)
+    }
 
     var body: some Scene {
         MenuBarExtra {

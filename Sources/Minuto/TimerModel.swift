@@ -5,6 +5,8 @@ import UserNotifications
 @MainActor
 @Observable
 final class TimerModel {
+    enum PauseReason { case manual, sleep, lock }
+
     private enum Key {
         static let duration = "lastUsedMinutes"
         static let pausesDuringSleep = "pausesDuringSleep"
@@ -19,6 +21,7 @@ final class TimerModel {
     private let notificationDelegate = TimerNotificationDelegate()
 
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
     @ObservationIgnored private var historyLoaded = false
     @ObservationIgnored private var lastUsedMinutes: Int
 
@@ -33,8 +36,9 @@ final class TimerModel {
         didSet {
             guard oldValue != pausesDuringSleep else { return }
             defaults.set(pausesDuringSleep, forKey: Key.pausesDuringSleep)
-            run?.changeSleepPreference(pausesDuringSleep: pausesDuringSleep, at: .init())
-            updateCountdown()
+            let now = ClockReading()
+            run?.changeSleepPreference(pausesDuringSleep: pausesDuringSleep, at: now)
+            applyPauseState(at: now)
         }
     }
     var menuBarTimeFormat: MenuBarTimeFormat {
@@ -95,24 +99,44 @@ final class TimerModel {
         lastUsedMinutes = minutes
         durationInput = String(minutes)
         didComplete = false
+        pauseReasons.remove(.manual)
         run = TimerRun(duration: .seconds(minutes * 60), pausesDuringSleep: pausesDuringSleep, at: now)
-        updateCountdown()
+        applyPauseState(at: now)
     }
 
     func pause() {
-        guard let run else { return }
-        let now = ClockReading()
-        if run.remaining(at: now) == .zero {
-            endRun(completed: true, at: now, endedAt: .now)
-            return
-        }
-
-        self.run?.pause(at: now)
-        updateCountdown()
+        setPaused(true, for: .manual)
     }
 
     func resume() {
-        run?.resume(pausesDuringSleep: pausesDuringSleep, at: .init())
+        setPaused(false, for: .manual)
+    }
+
+    func setPaused(_ paused: Bool, for reason: PauseReason) {
+        let wasPaused = shouldPause
+        if paused {
+            pauseReasons.insert(reason)
+        } else {
+            pauseReasons.remove(reason)
+        }
+        if wasPaused != shouldPause { applyPauseState(at: .init()) }
+    }
+
+    private var shouldPause: Bool {
+        pauseReasons.contains(.manual) || (pausesDuringSleep && !pauseReasons.isEmpty)
+    }
+
+    private func applyPauseState(at now: ClockReading) {
+        guard let run else { return }
+        if shouldPause {
+            guard run.remaining(at: now) > .zero else {
+                endRun(completed: true, at: now, endedAt: .now)
+                return
+            }
+            self.run?.pause(at: now)
+        } else if run.deadline == nil {
+            self.run?.resume(pausesDuringSleep: pausesDuringSleep, at: now)
+        }
         updateCountdown()
     }
 

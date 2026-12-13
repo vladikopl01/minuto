@@ -25,7 +25,7 @@ struct SettingsView: View {
     private var timerSettings: some View {
         Form {
             Toggle(isOn: $timer.pausesDuringSleep) {
-                settingLabel("Pause during sleep", detail: "Count time only while your Mac is awake.")
+                settingLabel("Pause on sleep or lock", detail: "Resume when your Mac is awake and unlocked.")
             }
 
             Toggle(isOn: notificationPreference) {
