@@ -3,9 +3,10 @@ import Testing
 @testable import Minuto
 
 @MainActor
-@Test func menuBarDigitsHaveEqualWidthsAcrossFormats() throws {
+@Test(arguments: [1, 2])
+func menuBarDigitsHaveEqualWidthsAcrossFormats(scale: CGFloat) throws {
     func width(_ time: String) throws -> CGFloat {
-        let image = try #require(TimerMenuBarLabel.countdownImage(icon: "timer", time: time, scale: 2))
+        let image = try #require(TimerMenuBarLabel.countdownImage(icon: .relay, time: time, scale: scale))
         return image.size.width
     }
 
@@ -13,6 +14,16 @@ import Testing
         #expect(try width(first) == width(second))
     }
     #expect(try width("9m") < width("10m"))
+}
+
+@MainActor
+@Test(arguments: [1, 2])
+func pausingPreservesMenuBarSizeAndTint(scale: CGFloat) throws {
+    let running = try #require(TimerMenuBarLabel.countdownImage(icon: .relay, time: "59:52", scale: scale))
+    let paused = try #require(TimerMenuBarLabel.countdownImage(icon: .pause, time: "59:52", scale: scale))
+    #expect(running.size == paused.size)
+    #expect(running.isTemplate)
+    #expect(paused.isTemplate)
 }
 
 @Test func menuBarFormatsWakeWhenTheirDisplayedUnitChanges() {

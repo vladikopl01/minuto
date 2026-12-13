@@ -49,7 +49,7 @@ struct TimerMenuBarLabel: View {
         let countdown = timer.menuTime.flatMap { time in
             Self.countdownImage(icon: timer.menuIcon, time: time, scale: displayScale)
         }
-        let image = countdown.map(Image.init(nsImage:)) ?? Image(systemName: timer.menuIcon)
+        let image = countdown.map(Image.init(nsImage:)) ?? timer.menuIcon.image
 
         HStack(spacing: 4) {
             image
@@ -63,11 +63,13 @@ struct TimerMenuBarLabel: View {
     }
 
     // MenuBarExtra strips digit styling from its native text title.
-    static func countdownImage(icon: String, time: String, scale: CGFloat) -> NSImage? {
+    static func countdownImage(icon: MenuBarIcon, time: String, scale: CGFloat) -> NSImage? {
         let label = HStack(spacing: 4) {
-            Image(systemName: icon)
+            icon.image.frame(width: MenuBarIcon.size.width)
             Text(verbatim: time).monospacedDigit()
         }
+        // Render an opaque mask so the menu bar applies its tint only once.
+        .foregroundStyle(.black)
         let renderer = ImageRenderer(content: label)
         renderer.scale = scale
         let image = renderer.nsImage

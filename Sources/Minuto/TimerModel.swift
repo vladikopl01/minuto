@@ -76,9 +76,9 @@ final class TimerModel {
         return minutes
     }
 
-    var menuIcon: String {
-        if let run, run.deadline == nil { return "pause.fill" }
-        return didComplete ? "bell.fill" : "timer"
+    var menuIcon: MenuBarIcon {
+        if let run, run.deadline == nil { return .pause }
+        return didComplete ? .bell : .relay
     }
 
     var menuAccessibilityLabel: String {
