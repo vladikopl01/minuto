@@ -6,6 +6,10 @@
     <string>Minuto</string>
     <key>CFBundleExecutable</key>
     <string>Minuto</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.vladikopl01.minuto</string>
     <key>CFBundleInfoDictionaryVersion</key>
