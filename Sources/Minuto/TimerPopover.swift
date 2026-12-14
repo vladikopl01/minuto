@@ -239,7 +239,7 @@ private struct CountdownReadout: View {
     }
 }
 
-private struct SessionStats: View {
+struct SessionStats: View {
     let records: [SessionRecord]
 
     var body: some View {
@@ -261,6 +261,8 @@ private struct SessionStats: View {
                 .font(.title3.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                // MenuBarExtra requests the minimum height. Only shrink values to fit their column width.
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

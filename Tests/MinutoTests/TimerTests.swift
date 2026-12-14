@@ -1,6 +1,18 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Minuto
+
+@MainActor
+@Test func sessionStatsKeepTheirHeightWhenThePopoverIsCompressed() throws {
+    let record = SessionRecord(endedAt: .now, scheduledSeconds: 240, elapsedSeconds: 2)
+    let renderer = ImageRenderer(content: SessionStats(records: [record]))
+    let ideal = try #require(renderer.cgImage)
+
+    renderer.proposedSize.height = 0
+    let compressed = try #require(renderer.cgImage)
+    #expect(compressed.height == ideal.height)
+}
 
 @MainActor
 @Test(arguments: [1, 2])
