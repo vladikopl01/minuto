@@ -1,0 +1,53 @@
+[changelog]
+trim = true
+body = '''
+{% macro section(commits, kind, title) -%}
+    {% set entries = commits | filter(attribute="group", value=kind) -%}
+    {% if entries -%}
+        ### {{ title }}
+
+        {% for commit in entries -%}
+            {% set text = commit.message | replace_regex(from=" [(]#[0-9]+[)]$", to="") | upper_first -%}
+            {% set scope = commit.scope | default(value="") | replace(from="-", to=" ") | upper_first -%}
+            - {% if scope %}**{{ scope }}** · {% endif %}{{ text }}{% if not text is matching("[.!?]$") %}.{% endif %}
+        {% endfor %}
+    {% endif -%}
+{% endmacro -%}
+{% set repo = "https://github.com/vladikopl01/minuto" -%}
+{% set current = version | default(value="HEAD") -%}
+{% set changes = commits | filter(attribute="merge_commit", value=false) -%}
+{{ self::section(commits=changes, kind="feat", title="New features") -}}
+{{ self::section(commits=changes, kind="fix", title="Bug fixes") -}}
+{{ self::section(commits=changes, kind="perf", title="Performance improvements") -}}
+{{ self::section(commits=changes, kind="other", title="Other changes") -}}
+<details>
+<summary>Full changelog</summary>
+
+{% for commit in changes -%}
+    {% set author = commit.author.name | default(value="") | replace_regex(from="([\\`*_\[\]<>~|&])", to="\$1") -%}
+    - {{ commit.raw_message }}{% if author %} by {{ author }}{% endif %} ([`{{ commit.id | truncate(length=7, end="") }}`]({{ repo }}/commit/{{ commit.id }}))
+{% endfor %}
+{% if previous.version -%}
+    [Compare all changes · {{ previous.version }}...{{ current }}]({{ repo }}/compare/{{ previous.version }}...{{ current }})
+{% else -%}
+    [View commit history]({{ repo }}/commits/{{ current }})
+{% endif %}
+</details>
+'''
+
+[git]
+tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
+topo_order = true
+use_branch_tags = true
+conventional_commits = true
+filter_unconventional = false
+filter_commits = false
+commit_parsers = [
+    { field = "group", pattern = "^(feat|fix|perf)$", group = "$1" },
+    { message = ".*", group = "other" },
+]
+# Use only the subject and keep Markdown or HTML in commit titles literal.
+commit_preprocessors = [
+    { pattern = '(?s)[\r\n].*', replace = '' },
+    { pattern = '([\\`*_\[\]<>~|&])', replace = '\$1' },
+]

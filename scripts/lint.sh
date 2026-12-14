@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.build/lint-tools:$PATH"
 
-for tool in swiftlint shellcheck actionlint zizmor; do
+for tool in swiftlint shellcheck actionlint zizmor git-cliff; do
     if ! command -v "$tool" >/dev/null; then
         echo "Missing $tool. Run sh scripts/install-lint-tools.sh first." >&2
         exit 1
@@ -17,3 +17,4 @@ swiftlint lint --strict --disable-sourcekit --no-cache --config .swiftlint.yml
 shellcheck scripts/*.sh
 actionlint .github/workflows/*.yml
 zizmor --offline --pedantic --no-progress .github/workflows
+sh scripts/test-release-notes.sh

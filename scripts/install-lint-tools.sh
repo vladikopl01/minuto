@@ -32,6 +32,8 @@ case "$(uname -s)-$(uname -m)" in
             aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
         install_tool zizmor zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-apple-darwin.tar.gz \
             68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c011
+        install_tool git-cliff orhun/git-cliff/releases/download/v2.14.2/git-cliff-2.14.2-aarch64-apple-darwin.tar.gz \
+            a0be97e237d440d34c5e508ec21d070b2c85cbb8be48a46a56f9a4e8bd247f05 git-cliff-2.14.2/git-cliff
         ;;
     Linux-x86_64)
         install_tool swiftlint realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip \
@@ -42,6 +44,8 @@ case "$(uname -s)-$(uname -m)" in
             8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
         install_tool zizmor zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz \
             3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+        install_tool git-cliff orhun/git-cliff/releases/download/v2.14.2/git-cliff-2.14.2-x86_64-unknown-linux-gnu.tar.gz \
+            24f397c733add5390fdceee3a2088588ab0d5f944ce00d34cb7029b888cf2db4 git-cliff-2.14.2/git-cliff
         ;;
     *)
         echo "Unsupported lint tool platform: $(uname -sm)" >&2

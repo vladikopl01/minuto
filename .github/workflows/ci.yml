@@ -25,7 +25,7 @@ jobs:
       - name: Install pinned lint tools
         run: sh scripts/install-lint-tools.sh
 
-      - name: Lint Swift, scripts, and workflows
+      - name: Lint and test the changelog template
         run: sh scripts/lint.sh
 
   build:
