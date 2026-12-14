@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://github.com/vladikopl01/minuto/releases">GitHub Releases</a> ·
   <a href="#install">Install</a> ·
+  <a href="#resource-usage">Resource usage</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
@@ -18,6 +19,27 @@
   <img src="docs/images/duration.png" width="352" alt="Minuto in light mode, ready to start a 30-minute timer with quick adjustments of 5, 10, or 30 minutes">
   <img src="docs/images/countdown.png" width="352" alt="Minuto in dark mode with 22:12 remaining in the menu bar, Pause and Stop controls, and session totals">
 </p>
+
+## Resource usage
+
+Closing the popover stops its once-a-second refresh. In the menu bar, **Default** shows seconds only in the final minute. **Clock** shows them throughout.
+
+| Timer state | Average CPU (one core) | Average memory |
+| --- | ---: | ---: |
+| Idle after use | 0.01% | 23.8 MiB |
+| Running · Default format | 0.04% | 23.6 MiB |
+| Running · Clock format | 0.81% | 27.0 MiB |
+
+We measured each state for two minutes on an M2 MacBook Air with the popover closed.
+
+<details>
+<summary>How we measured Minuto v0.0.1</summary>
+
+We used a release build from [v0.0.1](https://github.com/vladikopl01/minuto/tree/v0.0.1) on an 8 GB MacBook Air running macOS 26.7.3. With the Mac awake and unlocked, a test driver using separate session history started a 30-minute timer, closed the popover, switched from Default to Clock, then stopped the timer.
+
+A separate process sampled Minuto’s physical memory footprint once a second. CPU usage is the app’s user and system CPU time divided by elapsed time.
+
+</details>
 
 ## Install
 
@@ -33,22 +55,11 @@ Minuto currently uses an ad hoc signature and hasn’t been notarized by Apple. 
 
 Only continue if you trust the source and are sure the download hasn’t been altered. After trying to open Minuto, go to **System Settings → Privacy & Security**. Find Minuto under **Security**, choose **Open Anyway** if available, and confirm.
 
-## Start a timer
+## Features
 
-Click Minuto in the menu bar. Start with 30 minutes, type a new duration in whole minutes, or use the buttons to add or subtract 1, 5, 10, or 30 minutes. Click **Start Timer** or press **Return**. Minuto remembers the last duration you used.
-
-Close the popover and the countdown stays in the menu bar. Click it again to **Pause**, **Resume**, or **Stop**. When time runs out, the clock turns into a bell.
-
-**Previous** shows your last session. **Today** and **All time** add up the time your timer ran, excluding pauses. If you click **Stop** or **Quit** 18 minutes into a 30-minute timer, Minuto saves 18 minutes.
-
-Session history stays on this Mac in `~/Library/Application Support/Minuto/Sessions.json`. Minuto works offline and doesn’t sync sessions between devices.
-
-## Settings
-
-With the popover open, click **Settings** or press **⌘,**.
-
-- **Timer** — **Pause on sleep or lock** is on by default. Minuto resumes once your Mac is awake and unlocked. A timer you paused yourself stays paused. Turn on **Timer notifications** for a macOS alert and sound when time runs out.
-- **Appearance** — Choose **System**, **Light**, or **Dark**. Set **Menu bar time format** to **Default** (`2h 20m`), **Compact** (`140m`), or **Clock** (`2:20:00`). Default and Compact show seconds in the final minute.
+- **Menu bar timer** — Start, pause, or stop a countdown and get an optional alert when it ends.
+- **Automatic pausing** — By default, the timer pauses when your Mac sleeps or locks and resumes once it’s awake and unlocked.
+- **Local history** — See your last session, today’s total, and your all-time total. Your history stays on this Mac.
 
 ## Build from source
 
