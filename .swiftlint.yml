@@ -1,0 +1,12 @@
+included:
+  - Sources
+  - Tests
+
+# swift-format handles layout and style. Keep SwiftLint focused on correctness.
+only_rules:
+  - discarded_notification_center_observer
+  - duplicate_conditions
+  - duplicated_key_in_dictionary_literal
+  - identical_operands
+  - unhandled_throwing_task
+  - unused_setter_value

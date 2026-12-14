@@ -14,8 +14,9 @@ extension TimerModel {
             workspace.addObserver(self, selector: handler, name: name, object: nil)
         }
         for name in [Self.screenLocked, Self.screenUnlocked] {
-            distributed.addObserver(self, selector: handler, name: name, object: nil,
-                                    suspensionBehavior: .deliverImmediately)
+            distributed.addObserver(
+                self, selector: handler, name: name, object: nil,
+                suspensionBehavior: .deliverImmediately)
         }
     }
 

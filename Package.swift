@@ -7,6 +7,6 @@ let package = Package(
     platforms: [.macOS(.v26)],
     targets: [
         .executableTarget(name: "Minuto"),
-        .testTarget(name: "MinutoTests", dependencies: ["Minuto"])
+        .testTarget(name: "MinutoTests", dependencies: ["Minuto"]),
     ]
 )

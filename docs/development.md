@@ -2,14 +2,26 @@
 
 [Build Minuto from source](../README.md#build-from-source) or open `Package.swift` in Xcode. Run the following commands from the repository root.
 
-## Test and package
+## Run the checks
 
 ```sh
-sh scripts/test.sh
-sh scripts/build-app.sh
+sh scripts/install-lint-tools.sh
+sh scripts/check.sh
 ```
 
-The build script creates `.build/Minuto.app` for Apple silicon, checks that both icon appearances are present, and verifies the ad hoc signature.
+Run the installer once per checkout and again when tool versions change. It verifies the downloads against pinned SHA-256 checksums and installs them in `.build/lint-tools`. Swift formatting uses the active Swift toolchain.
+
+Run `sh scripts/check.sh` before pushing. It runs the same lint, test, and packaging scripts as CI. It leaves your local `.build/Minuto.app` alone.
+
+| Command | Purpose |
+| --- | --- |
+| `sh scripts/format.sh` | Format the Swift manifest, sources, and tests in place. |
+| `sh scripts/lint.sh` | Check Swift formatting, SwiftLint rules, shell scripts with ShellCheck, and workflows with actionlint and zizmor. |
+| `sh scripts/test.sh` | Run the Swift tests. |
+| `sh scripts/build-app.sh` | Build and verify `.build/Minuto.app` for local use. |
+| `sh scripts/package-app.sh` | Build a clean app in a temporary directory, then create and verify `.build/Minuto-macOS-arm64.zip`. |
+
+Tests and release builds treat Swift warnings as errors. The [bundle checks](../scripts/verify-app.sh) run after signing and again after extracting the ZIP. They verify the Apple silicon executable, macOS 26 deployment target, menu bar mode, both icon appearances, fallback icon, license, and code signature. Tagged builds also check the version against the tag and the build number against the workflow run number.
 
 ## Update the app icon
 
@@ -30,6 +42,8 @@ Commit the edited source, `Assets.car`, and `AppIcon.icns` together.
 
 ## Prepare a release
 
-Each push to `main` runs the [Minuto workflow](../.github/workflows/minuto.yml) on macOS 26. It tests and packages the app, verifies the signature after extracting the ZIP, and keeps `Minuto-macOS-arm64.zip` as a workflow artifact for seven days.
+Each push to `main` runs [CI](../.github/workflows/ci.yml) on the last commit in the push. [Release](../.github/workflows/release.yml) runs when you push a new version tag such as `v0.0.1` on a commit from `main`. Both workflows skip jobs outside `vladikopl01/minuto`.
 
-Pushing a version tag such as `v0.0.1` on a commit from `main` sets the app version from the tag, repeats the checks, and attaches the tested ZIP to a draft GitHub Release. Review the draft and its download before publishing. The workflow currently uses ad hoc signing and skips Apple notarization.
+Both workflows run **Quality** on Ubuntu and **Test & Build** on macOS 26 in parallel. On `main`, **Check** passes only when both jobs succeed. GitHub keeps the verified ZIP as a workflow artifact for seven days.
+
+For a release, the build script writes the tag version into the bundled `Info.plist` before signing. Once both jobs pass, **Draft release** checks that the tag still points to the tested commit and attaches the verified ZIP to a draft GitHub Release. Only that job can write to the repository. Review the draft and its download before publishing. The app currently uses ad hoc signing and skips Apple notarization.

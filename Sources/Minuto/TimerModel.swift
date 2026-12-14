@@ -65,14 +65,16 @@ final class TimerModel {
         durationInput = String(initialMinutes)
         pausesDuringSleep = defaults.object(forKey: Key.pausesDuringSleep) as? Bool ?? true
         notificationsEnabled = defaults.bool(forKey: Key.notifications)
-        menuBarTimeFormat = defaults.string(forKey: Key.menuBarTimeFormat).flatMap(MenuBarTimeFormat.init(rawValue:)) ?? .standard
+        menuBarTimeFormat =
+            defaults.string(forKey: Key.menuBarTimeFormat).flatMap(MenuBarTimeFormat.init(rawValue:)) ?? .standard
         appearance = defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init(rawValue:)) ?? .system
         loadHistory()
     }
 
     var inputMinutes: Int? {
         guard let minutes = Int(durationInput.trimmingCharacters(in: .whitespacesAndNewlines)),
-              (1...Self.maximumMinutes).contains(minutes) else { return nil }
+            (1...Self.maximumMinutes).contains(minutes)
+        else { return nil }
         return minutes
     }
 
@@ -158,7 +160,8 @@ final class TimerModel {
             defer { requestingNotificationPermission = false }
 
             do {
-                notificationsEnabled = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                notificationsEnabled = try await UNUserNotificationCenter.current()
+                    .requestAuthorization(options: [.alert, .sound])
                 if !notificationsEnabled {
                     notificationMessage = "Allow Minuto in macOS Notification settings."
                 }
@@ -204,11 +207,12 @@ final class TimerModel {
         guard let run else { return }
 
         let elapsed = completed ? run.duration : run.elapsed(at: now)
-        records.append(SessionRecord(
-            endedAt: endedAt,
-            scheduledSeconds: run.duration.components.seconds,
-            elapsedSeconds: elapsed.components.seconds
-        ))
+        records.append(
+            SessionRecord(
+                endedAt: endedAt,
+                scheduledSeconds: run.duration.components.seconds,
+                elapsedSeconds: elapsed.components.seconds
+            ))
 
         self.run = nil
         didComplete = completed

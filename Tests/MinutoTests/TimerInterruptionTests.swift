@@ -37,8 +37,9 @@ struct TimerInterruptionTests {
             timer.handleSystemEvent(Notification(name: locked))
             timer.handleSystemEvent(Notification(name: NSWorkspace.didWakeNotification))
             let now = ClockReading()
-            let later = ClockReading(awake: now.awake.advanced(by: .seconds(90)),
-                                     continuous: now.continuous.advanced(by: .seconds(90)))
+            let later = ClockReading(
+                awake: now.awake.advanced(by: .seconds(90)),
+                continuous: now.continuous.advanced(by: .seconds(90)))
             #expect(timer.run?.remaining(at: later) == paused.remaining(at: now))
             #expect(timer.records.isEmpty)
 
