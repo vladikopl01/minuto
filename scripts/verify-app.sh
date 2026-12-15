@@ -35,13 +35,26 @@ target=$(xcrun vtool -show-build "$executable" | awk '
 expect "Deployment target" "MACOS 26.0" "$target"
 
 icon=$(plutil -extract CFBundleIconName raw -expect string "$plist")
-if [ ! -s "$resources/$icon.icns" ] || ! assetutil -I "$resources/Assets.car" | jq -e --arg icon "$icon" '
+icon_file=$(plutil -extract CFBundleIconFile raw -expect string "$plist")
+expect CFBundleIconFile "$icon.icns" "$icon_file"
+if ! assetutil -I "$resources/Assets.car" | jq -e --arg icon "$icon" '
     [.[] | select(.AssetType == "IconImageStack" and .Name == $icon) | .Appearance]
     | contains(["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"])
 ' >/dev/null; then
-    echo "Missing $icon fallback or light/dark appearance" >&2
+    echo "Missing $icon light/dark appearance" >&2
     exit 1
 fi
+
+# Check the small fallback artwork independently of the adaptive icon catalog.
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+iconutil -c iconset "$resources/$icon_file" -o "$temp/AppIcon.iconset"
+for size in 32x32 32x32@2x; do
+    if [ ! -s "$temp/AppIcon.iconset/icon_$size.png" ]; then
+        echo "Missing $size artwork in $icon_file" >&2
+        exit 1
+    fi
+done
 
 cmp LICENSE "$resources/LICENSE"
 codesign --verify --strict "$app"

@@ -18,12 +18,16 @@ Run `sh scripts/check.sh` before pushing. It runs the same lint, test, and packa
 | `sh scripts/format.sh` | Format the Swift manifest, sources, and tests in place. |
 | `sh scripts/lint.sh` | Check Swift formatting, SwiftLint rules, shell scripts with ShellCheck, and workflows with actionlint and zizmor. Test the changelog against a temporary Git history. |
 | `sh scripts/test.sh` | Run the Swift tests. |
-| `sh scripts/build-app.sh` | Build and verify `.build/Minuto.app` for local use. |
+| `sh scripts/build-app.sh` | Rebuild and verify `.build/Minuto.app` in place, incrementing its local build number. |
 | `sh scripts/package-app.sh` | Build a clean app in a temporary directory, then create and verify `.build/Minuto-macOS-arm64.zip`. |
 
-Tests and release builds treat Swift warnings as errors. The [bundle checks](../scripts/verify-app.sh) run after signing and again after extracting the ZIP. They verify the Apple silicon executable, macOS 26 deployment target, menu bar mode, both icon appearances, fallback icon, license, and code signature. Tagged builds also check the version against the tag and the build number against the workflow run number.
+For local testing, open `.build/Minuto.app` directly. If Minuto is running, quit it before reopening the same path to use the new build. Quitting ends any active session.
+
+Tests and release builds treat Swift warnings as errors. The [bundle checks](../scripts/verify-app.sh) run after signing and again after extracting the ZIP. They verify the Apple silicon executable, macOS 26 deployment target, menu bar mode, both icon appearances, the 32-point fallback icon at 1× and 2×, license, and code signature. Tagged builds also check the version against the tag and the build number against the workflow run number.
 
 ## Update the app icon
+
+The build script verifies a fresh bundle before replacing the previous one. Local and released copies share an app ID. When testing notification icons, quit the installed copy and keep a single copy of Minuto on the Mac. Check a new timer alert separately from the permission prompt.
 
 Local builds use the precompiled Relay icon, so the Command Line Tools are enough. macOS chooses the icon appearance independently of Minuto’s window theme. To follow the system appearance, choose **System Settings → Appearance → Icon & widget style → Dark → Auto**.
 
