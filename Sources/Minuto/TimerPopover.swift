@@ -214,8 +214,8 @@ struct TimerPopover: View {
                 showWindow(HistoryView.windowID)
             } label: {
                 Label("History", systemImage: "clock.arrow.circlepath")
-                    .frame(maxWidth: .infinity, minHeight: 24)
-                    .contentShape(.rect)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 18)
             }
             .keyboardShortcut("y")
 
@@ -223,15 +223,15 @@ struct TimerPopover: View {
                 showWindow(SettingsView.windowID)
             } label: {
                 Label("Settings", systemImage: "gearshape")
-                    .frame(maxWidth: .infinity, minHeight: 24)
-                    .contentShape(.rect)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 18)
             }
             .keyboardShortcut(",")
 
             Button(action: timer.quit) {
                 Label("Quit", systemImage: "power")
-                    .frame(maxWidth: .infinity, minHeight: 24)
-                    .contentShape(.rect)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, minHeight: 18)
             }
             .keyboardShortcut("q")
             .accessibilityLabel("Quit Minuto")
@@ -240,8 +240,8 @@ struct TimerPopover: View {
         .font(.callout)
         .imageScale(.small)
         .labelStyle(.titleAndIcon)
-        .foregroundStyle(.secondary)
-        .buttonStyle(.borderless)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 7))
     }
 
     private func showWindow(_ id: String) {
