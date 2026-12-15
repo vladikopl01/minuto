@@ -57,8 +57,9 @@ Only continue if you trust the source and are sure the download hasn’t been al
 
 ## Features
 
-- **Menu bar timer** — Start, pause, or stop a countdown and get an optional alert when it ends.
+- **Menu bar timer** — Start, pause, or stop a countdown. Add 5, 10, or 30 minutes without changing your usual duration.
 - **Quick access** — Launch Minuto at login and set a global shortcut to start, pause, or resume from any app. Both are optional.
+- **Timer notifications** — Choose **Repeat** in the alert to start a timer of the same length, including any extra minutes.
 - **Automatic pausing** — By default, the timer pauses when your Mac sleeps or locks and resumes once it’s awake and unlocked.
 - **Local history** — See your last session, today’s total, and your all-time total. Your history stays on this Mac.
 

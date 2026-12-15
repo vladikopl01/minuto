@@ -8,6 +8,7 @@ struct MinutoApp: App {
 
     init() {
         let timer = TimerModel()
+        timer.notifications.install(for: timer)
         timer.observeSystemEvents()
         shortcut = TimerShortcut(hotKey: GlobalHotKey(action: timer.toggleTimer))
         _timer = State(initialValue: timer)

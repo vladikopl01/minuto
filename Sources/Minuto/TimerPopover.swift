@@ -3,6 +3,8 @@ import SwiftUI
 
 private let timerDigits = Font.system(size: 52, weight: .semibold, design: .rounded).monospacedDigit()
 private let readoutHeight: CGFloat = 88
+private let quickAdjustments = [-30, -10, -5, 5, 10, 30]
+private let extensionMinutes = quickAdjustments.filter { $0 > 0 }
 
 struct TimerPopover: View {
     @Environment(\.openWindow) private var openWindow
@@ -49,7 +51,20 @@ struct TimerPopover: View {
             .foregroundStyle(.secondary)
 
             if let run = timer.run {
-                CountdownReadout(run: run, isVisible: isVisible)
+                VStack(spacing: 8) {
+                    CountdownReadout(run: run, isVisible: isVisible)
+
+                    ControlGroup {
+                        ForEach(extensionMinutes, id: \.self) { minutes in
+                            Button("+\(minutes)m") { timer.extend(by: minutes) }
+                                .disabled(!timer.canExtend(by: minutes))
+                                .accessibilityLabel("Add \(minutes) minutes to this timer")
+                                .help("Add \(minutes) minutes to this timer")
+                        }
+                    }
+                    .controlSize(.small)
+                    .frame(height: 28)
+                }
             } else {
                 durationEditor
             }
@@ -67,7 +82,7 @@ struct TimerPopover: View {
             }
 
             ControlGroup {
-                ForEach([-30, -10, -5, 5, 10, 30], id: \.self) { change in
+                ForEach(quickAdjustments, id: \.self) { change in
                     quickAdjustment(by: change)
                 }
             }

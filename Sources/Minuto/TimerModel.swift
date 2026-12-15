@@ -18,7 +18,7 @@ final class TimerModel {
     private static let maximumMinutes = Int(Int32.max) / 60
     private let defaults: UserDefaults
     private let store: SessionStore
-    private let notificationDelegate = TimerNotificationDelegate()
+    let notifications = TimerNotifications()
 
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
@@ -100,9 +100,22 @@ final class TimerModel {
         defaults.set(minutes, forKey: Key.duration)
         lastUsedMinutes = minutes
         durationInput = String(minutes)
+        begin(duration: .seconds(minutes * 60), at: now)
+    }
+
+    func restart(from notificationID: String) {
+        guard run == nil, let record = records.last,
+            record.notificationID == notificationID, record.scheduledSeconds == record.elapsedSeconds,
+            (1...Int64(Self.maximumMinutes * 60)).contains(record.scheduledSeconds)
+        else { return }
+        begin(duration: .seconds(record.scheduledSeconds), at: .init())
+    }
+
+    private func begin(duration: Duration, at now: ClockReading) {
+        if notificationsEnabled, let previous = records.last { notifications.clear(previous) }
         didComplete = false
         pauseReasons.remove(.manual)
-        run = TimerRun(duration: .seconds(minutes * 60), pausesDuringSleep: pausesDuringSleep, at: now)
+        run = TimerRun(duration: duration, pausesDuringSleep: pausesDuringSleep, at: now)
         applyPauseState(at: now)
     }
 
@@ -116,6 +129,21 @@ final class TimerModel {
         } else {
             pause()
         }
+    }
+
+    func canExtend(by minutes: Int) -> Bool {
+        guard let run, minutes > 0 else { return false }
+        return minutes <= Self.maximumMinutes - Int(run.duration.components.seconds / 60)
+    }
+
+    func extend(by minutes: Int, at now: ClockReading = .init()) {
+        guard canExtend(by: minutes), let run else { return }
+        guard run.remaining(at: now) > .zero else {
+            endRun(completed: true, at: now, endedAt: .now)
+            return
+        }
+        self.run?.extend(by: .seconds(minutes * 60))
+        updateCountdown(at: now)
     }
 
     func pause() {
@@ -151,7 +179,7 @@ final class TimerModel {
         } else if run.deadline == nil {
             self.run?.resume(pausesDuringSleep: pausesDuringSleep, at: now)
         }
-        updateCountdown()
+        updateCountdown(at: now)
     }
 
     func stop(at now: ClockReading = .init(), endedAt: Date = .now) {
@@ -182,16 +210,17 @@ final class TimerModel {
             }
         } else {
             notificationsEnabled = false
+            if let previous = records.last { notifications.clear(previous) }
         }
 
         defaults.set(notificationsEnabled, forKey: Key.notifications)
     }
 
-    private func updateCountdown() {
+    private func updateCountdown(at now: ClockReading = .init()) {
         countdownTask?.cancel()
         countdownTask = nil
         let format = menuBarTimeFormat
-        menuTime = run.map { format.label(for: TimerText.roundedUpSeconds($0.remaining())) }
+        menuTime = run.map { format.label(for: TimerText.roundedUpSeconds($0.remaining(at: now))) }
 
         guard let deadline = run?.deadline else { return }
 
@@ -219,12 +248,12 @@ final class TimerModel {
         guard let run else { return }
 
         let elapsed = completed ? run.duration : run.elapsed(at: now)
-        records.append(
-            SessionRecord(
-                endedAt: endedAt,
-                scheduledSeconds: run.duration.components.seconds,
-                elapsedSeconds: elapsed.components.seconds
-            ))
+        let record = SessionRecord(
+            endedAt: endedAt,
+            scheduledSeconds: run.duration.components.seconds,
+            elapsedSeconds: elapsed.components.seconds
+        )
+        records.append(record)
 
         self.run = nil
         didComplete = completed
@@ -233,7 +262,7 @@ final class TimerModel {
 
         if completed {
             completionCount += 1
-            sendCompletionNotification()
+            if notificationsEnabled { sendCompletionNotification(for: record) }
         }
     }
 
@@ -259,32 +288,14 @@ final class TimerModel {
         }
     }
 
-    private func sendCompletionNotification() {
-        guard notificationsEnabled else { return }
-
-        let center = UNUserNotificationCenter.current()
-        center.delegate = notificationDelegate
-
-        let content = UNMutableNotificationContent()
-        content.title = "Timer complete"
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-
+    private func sendCompletionNotification(for record: SessionRecord) {
         Task { [weak self] in
             do {
-                try await center.add(request)
+                guard let self, self.didComplete, self.records.last == record, self.notificationsEnabled else { return }
+                try await self.notifications.send(for: record)
             } catch {
                 self?.notificationMessage = "Couldn’t send the timer notification."
             }
         }
-    }
-}
-
-private final class TimerNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
-    func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
     }
 }

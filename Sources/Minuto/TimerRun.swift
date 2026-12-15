@@ -41,7 +41,7 @@ struct TimerRun: Equatable, Sendable {
         case paused(Duration)
     }
 
-    let duration: Duration
+    private(set) var duration: Duration
     private var state: State
 
     init(duration: Duration, pausesDuringSleep: Bool, at now: ClockReading) {
@@ -62,6 +62,19 @@ struct TimerRun: Equatable, Sendable {
 
     func elapsed(at now: ClockReading = .init()) -> Duration {
         duration - remaining(at: now)
+    }
+
+    mutating func extend(by extra: Duration) {
+        guard extra > .zero else { return }
+        duration += extra
+        switch state {
+        case .running(.awake(let end)):
+            state = .running(.awake(end.advanced(by: extra)))
+        case .running(.continuous(let end)):
+            state = .running(.continuous(end.advanced(by: extra)))
+        case .paused(let remaining):
+            state = .paused(remaining + extra)
+        }
     }
 
     mutating func pause(at now: ClockReading) {
