@@ -8,6 +8,7 @@ struct TimerPopover: View {
     @Environment(\.openWindow) private var openWindow
     @Bindable var timer: TimerModel
     @FocusState private var editingDuration: Bool
+    @State private var clickMonitor: Any?
     @State private var isVisible = false
 
     var body: some View {
@@ -116,6 +117,30 @@ struct TimerPopover: View {
             shape.strokeBorder(editingDuration ? Color.accentColor : Color.primary.opacity(0.10))
                 .allowsHitTesting(false)
         }
+        .onChange(of: editingDuration) { _, editing in
+            if editing {
+                // Observe clicks only while editing and let controls handle the same click.
+                clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+                    if let editor = event.window?.firstResponder as? NSTextView, editor.isFieldEditor,
+                        !editor.bounds.contains(editor.convert(event.locationInWindow, from: nil))
+                    {
+                        editingDuration = false
+                    }
+                    return event
+                }
+            } else {
+                removeClickMonitor()
+            }
+        }
+        .onDisappear {
+            editingDuration = false
+            removeClickMonitor()
+        }
+    }
+
+    private func removeClickMonitor() {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
     }
 
     private func stepButton(by change: Int) -> some View {
