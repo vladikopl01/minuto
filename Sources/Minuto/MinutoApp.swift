@@ -4,10 +4,12 @@ import SwiftUI
 @main
 struct MinutoApp: App {
     @State private var timer: TimerModel
+    private let shortcut: TimerShortcut
 
     init() {
         let timer = TimerModel()
         timer.observeSystemEvents()
+        shortcut = TimerShortcut(hotKey: GlobalHotKey(action: timer.toggleTimer))
         _timer = State(initialValue: timer)
     }
 
@@ -24,12 +26,12 @@ struct MinutoApp: App {
         }
 
         Window("Minuto Settings", id: SettingsView.windowID) {
-            SettingsView(timer: timer)
+            SettingsView(timer: timer, shortcut: shortcut)
         }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .defaultPosition(.center)
-        .defaultSize(width: 640, height: 264)
+        .defaultSize(width: 640, height: 360)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appTermination) {

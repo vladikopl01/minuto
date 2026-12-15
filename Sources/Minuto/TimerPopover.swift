@@ -166,13 +166,7 @@ struct TimerPopover: View {
             if let run = timer.run {
                 let paused = run.deadline == nil
 
-                Button {
-                    if paused {
-                        timer.resume()
-                    } else {
-                        timer.pause()
-                    }
-                } label: {
+                Button(action: timer.toggleTimer) {
                     Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
                         .frame(maxWidth: .infinity, minHeight: 24)
                 }

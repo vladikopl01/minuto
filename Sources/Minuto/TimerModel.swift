@@ -106,6 +106,18 @@ final class TimerModel {
         applyPauseState(at: now)
     }
 
+    func toggleTimer() {
+        guard let run else {
+            start()
+            return
+        }
+        if run.deadline == nil {
+            resume()
+        } else {
+            pause()
+        }
+    }
+
     func pause() {
         setPaused(true, for: .manual)
     }

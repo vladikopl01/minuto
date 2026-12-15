@@ -1,9 +1,12 @@
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     static let windowID = "settings"
 
     @Bindable var timer: TimerModel
+    let shortcut: TimerShortcut
+    @State private var login = LaunchAtLogin()
 
     var body: some View {
         TabView {
@@ -16,24 +19,50 @@ struct SettingsView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .formStyle(.grouped)
-        .frame(minWidth: 480, minHeight: 236)
+        .frame(minWidth: 520, minHeight: 280)
     }
 
     private var timerSettings: some View {
         Form {
-            Toggle(isOn: $timer.pausesDuringSleep) {
-                settingLabel("Pause on sleep or lock", detail: "Resume when your Mac is awake and unlocked.")
+            Section {
+                if login.status == .requiresApproval {
+                    LabeledContent {
+                        Button("Open Login Items…", action: SMAppService.openSystemSettingsLoginItems)
+                    } label: {
+                        settingLabel("Launch at login", detail: "Allow Minuto in System Settings.")
+                    }
+                } else {
+                    Toggle(isOn: $login.isEnabled) {
+                        settingLabel("Launch at login", detail: login.errorMessage ?? "Open Minuto when you sign in.")
+                    }
+                }
+
+                LabeledContent {
+                    ShortcutRecorder(shortcut: shortcut)
+                } label: {
+                    settingLabel("Global shortcut", detail: shortcut.hint)
+                }
             }
 
-            Toggle(isOn: notificationPreference) {
-                settingLabel(
-                    "Timer notifications",
-                    detail: timer.notificationMessage ?? "Show a macOS alert when the timer ends."
-                )
+            Section {
+                Toggle(isOn: $timer.pausesDuringSleep) {
+                    settingLabel("Pause on sleep or lock", detail: "Resume when your Mac is awake and unlocked.")
+                }
+
+                Toggle(isOn: notificationPreference) {
+                    settingLabel(
+                        "Timer notifications",
+                        detail: timer.notificationMessage ?? "Show an alert when the timer ends."
+                    )
+                }
+                .disabled(timer.requestingNotificationPermission)
             }
-            .disabled(timer.requestingNotificationPermission)
         }
         .toggleStyle(.switch)
+        .onAppear { login.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            login.refresh()
+        }
     }
 
     private var appearanceSettings: some View {
