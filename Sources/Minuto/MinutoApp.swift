@@ -26,6 +26,15 @@ struct MinutoApp: App {
             NSApplication.shared.appearance = appearance.nativeAppearance
         }
 
+        Window("Session History", id: HistoryView.windowID) {
+            HistoryView(timer: timer)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .defaultPosition(.center)
+        .defaultSize(width: 560, height: 480)
+        .windowResizability(.contentMinSize)
+
         Window("Minuto Settings", id: SettingsView.windowID) {
             SettingsView(timer: timer, shortcut: shortcut)
         }

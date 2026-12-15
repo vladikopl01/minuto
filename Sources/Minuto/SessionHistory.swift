@@ -26,6 +26,45 @@ struct SessionTotals {
     }
 }
 
+struct SessionWeek {
+    struct Day {
+        let date: Date
+        let sessions: [SessionRecord]
+        let seconds: Int64
+    }
+
+    let days: [Day]
+    let previous: Date?
+    let next: Date?
+
+    var sessionCount: Int { days.reduce(0) { $0 + $1.sessions.count } }
+    var seconds: Int64 { days.reduce(0) { $0 + $1.seconds } }
+
+    init?(containing date: Date, records: [SessionRecord], now: Date, calendar: Calendar) {
+        guard let week = calendar.dateInterval(of: .weekOfYear, for: date) else { return nil }
+        var grouped: [Date: [SessionRecord]] = [:]
+        var hasEarlierSessions = false
+        for record in records {
+            if record.endedAt < week.start {
+                hasEarlierSessions = true
+            } else if record.endedAt < week.end {
+                let day = calendar.startOfDay(for: record.endedAt)
+                grouped[day, default: []].append(record)
+            }
+        }
+
+        // A local day can be 23 or 25 hours when the clocks change.
+        days = (0..<7).compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: week.start) else { return nil }
+            let day = calendar.startOfDay(for: date)
+            let sessions = (grouped[day] ?? []).sorted { $0.endedAt > $1.endedAt }
+            return Day(date: day, sessions: sessions, seconds: sessions.reduce(0) { $0 + $1.elapsedSeconds })
+        }
+        previous = hasEarlierSessions ? calendar.date(byAdding: .weekOfYear, value: -1, to: week.start) : nil
+        next = week.end <= now ? week.end : nil
+    }
+}
+
 struct SessionStore {
     let url: URL
 

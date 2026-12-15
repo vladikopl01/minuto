@@ -211,25 +211,43 @@ struct TimerPopover: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Button {
-                openWindow(id: SettingsView.windowID)
-                // Opening a window from the menu bar doesn’t activate the app.
-                NSApplication.shared.activate(ignoringOtherApps: true)
+                showWindow(HistoryView.windowID)
+            } label: {
+                Label("History", systemImage: "clock.arrow.circlepath")
+                    .frame(maxWidth: .infinity, minHeight: 24)
+                    .contentShape(.rect)
+            }
+            .keyboardShortcut("y")
+
+            Button {
+                showWindow(SettingsView.windowID)
             } label: {
                 Label("Settings", systemImage: "gearshape")
-                    .frame(maxWidth: .infinity, minHeight: 20)
+                    .frame(maxWidth: .infinity, minHeight: 24)
+                    .contentShape(.rect)
             }
             .keyboardShortcut(",")
 
             Button(action: timer.quit) {
                 Label("Quit", systemImage: "power")
-                    .frame(maxWidth: .infinity, minHeight: 20)
+                    .frame(maxWidth: .infinity, minHeight: 24)
+                    .contentShape(.rect)
             }
             .keyboardShortcut("q")
             .accessibilityLabel("Quit Minuto")
         }
+        .controlSize(.small)
+        .font(.callout)
+        .imageScale(.small)
         .labelStyle(.titleAndIcon)
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: 8))
+        .foregroundStyle(.secondary)
+        .buttonStyle(.borderless)
+    }
+
+    private func showWindow(_ id: String) {
+        openWindow(id: id)
+        // Opening a window from the menu bar doesn’t activate the app.
+        NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
     private func start() {

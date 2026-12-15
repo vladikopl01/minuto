@@ -1,0 +1,96 @@
+import Foundation
+import SwiftUI
+import Testing
+@testable import Minuto
+
+struct SessionHistoryTests {
+    private var calendar: Calendar
+
+    init() throws {
+        calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        calendar.firstWeekday = 2
+    }
+
+    @Test func historyFadesOnlyWhereMoreRowsAreAvailable() {
+        func edges(at offset: CGFloat, height: CGFloat = 300) -> Edge.Set {
+            SessionList.overflowingEdges(
+                ScrollGeometry(
+                    contentOffset: CGPoint(x: 0, y: offset),
+                    contentSize: CGSize(width: 440, height: height),
+                    contentInsets: EdgeInsets(),
+                    containerSize: CGSize(width: 440, height: 100)
+                )
+            )
+        }
+
+        #expect(edges(at: 0, height: 80).isEmpty)
+        #expect(edges(at: 0, height: 100).isEmpty)
+        #expect(edges(at: 0) == .bottom)
+        #expect(edges(at: 50) == .vertical)
+        #expect(edges(at: 200) == .top)
+        #expect(edges(at: -10) == .bottom)
+        #expect(edges(at: 210) == .top)
+    }
+
+    @Test func weekSpanningNewYearCountsActualTimeOnTheEndDate() throws {
+        let monday = try Date("2025-12-29T00:00:00+01:00", strategy: .iso8601)
+        let newYear = try Date("2026-01-01T00:00:00+01:00", strategy: .iso8601)
+        let nextMonday = try Date("2026-01-05T00:00:00+01:00", strategy: .iso8601)
+        let early = SessionRecord(endedAt: newYear, scheduledSeconds: 1_800, elapsedSeconds: 70)
+        let later = SessionRecord(endedAt: newYear.addingTimeInterval(600), scheduledSeconds: 300, elapsedSeconds: 300)
+        let records = [
+            SessionRecord(endedAt: monday, scheduledSeconds: 60, elapsedSeconds: 60),
+            early, later,
+            SessionRecord(endedAt: nextMonday, scheduledSeconds: 600, elapsedSeconds: 600),
+        ]
+        let week = try #require(SessionWeek(containing: newYear, records: records, now: nextMonday, calendar: calendar))
+
+        #expect(week.days.count == 7)
+        #expect(week.days.first?.date == monday)
+        #expect(week.days.map(\.seconds) == [60, 0, 0, 370, 0, 0, 0])
+        #expect(week.sessionCount == 3)
+        #expect(week.seconds == 430)
+        #expect(week.previous == nil)
+        #expect(week.next == nextMonday)
+        let day = try #require(week.days.first { $0.date == newYear })
+        #expect(day.sessions == [later, early])
+        #expect(day.seconds == SessionTotals(records: records, now: newYear, calendar: calendar).today)
+    }
+
+    @Test func sundayStartRespectsDaylightSavingAndLocalMidnight() throws {
+        var calendar = calendar
+        calendar.firstWeekday = 1
+        let sunday = try Date("2026-03-29T00:00:00+01:00", strategy: .iso8601)
+        let monday = try Date("2026-03-30T00:00:00+02:00", strategy: .iso8601)
+        let records = [
+            SessionRecord(endedAt: monday.addingTimeInterval(-1), scheduledSeconds: 60, elapsedSeconds: 60),
+            SessionRecord(endedAt: monday, scheduledSeconds: 900, elapsedSeconds: 30),
+        ]
+        let week = try #require(SessionWeek(containing: monday, records: records, now: monday, calendar: calendar))
+        #expect(week.days.first?.date == sunday)
+        #expect(week.days.map(\.seconds) == [60, 30, 0, 0, 0, 0, 0])
+        #expect(week.next == nil)
+    }
+
+    @Test func navigationCrossesEmptyWeeksAndStopsAtTheFirstRecordedWeek() throws {
+        let first = try Date("2026-12-01T11:00:00+01:00", strategy: .iso8601)
+        let today = try Date("2026-12-15T11:00:00+01:00", strategy: .iso8601)
+        let records = [SessionRecord(endedAt: first, scheduledSeconds: 600, elapsedSeconds: 0)]
+
+        func week(_ date: Date) throws -> SessionWeek {
+            try #require(SessionWeek(containing: date, records: records, now: today, calendar: calendar))
+        }
+
+        let current = try week(today)
+        #expect(current.next == nil)
+        let empty = try week(#require(current.previous))
+        #expect(empty.sessionCount == 0)
+        #expect(empty.next == current.days.first?.date)
+        let oldest = try week(#require(empty.previous))
+        #expect(oldest.previous == nil)
+        #expect(oldest.next == empty.days.first?.date)
+        #expect(oldest.sessionCount == 1)
+        #expect(oldest.seconds == 0)
+    }
+}
