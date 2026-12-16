@@ -25,11 +25,20 @@ struct SessionHistoryTests {
         let week = try #require(SessionWeek(containing: now, records: records, now: now, calendar: calendar))
         #expect(week.seconds == 1_410)
         #expect(week.breakSeconds == 1_020)
-        #expect(week.days.first(where: { !$0.sessions.isEmpty })?.breakSeconds == 1_020)
+        let day = try #require(week.days.first { !$0.sessions.isEmpty })
+        #expect(day.breakSeconds == 1_020)
+        #expect(TimerText.goalProgress(focused: day.seconds, goal: 1_800) == "78%")
         #expect(week.sessionCount == 5)
         let totals = SessionTotals(records: records, now: now, calendar: calendar)
         #expect(totals.today == 1_410)
         #expect(totals.allTime == 1_410)
+    }
+
+    @Test func goalCompletionOnlyReachesOneHundredPercentWhenMet() {
+        #expect(TimerText.goalProgress(focused: 0, goal: 7_200) == "0%")
+        #expect(TimerText.goalProgress(focused: 7_199, goal: 7_200) == "99%")
+        #expect(TimerText.goalProgress(focused: 7_200, goal: 7_200) == "100%")
+        #expect(TimerText.goalProgress(focused: 9_000, goal: 7_200) == "100%")
     }
 
     @Test func earlierBuildsKeepTheirDurationsAndLabelsWhenAppendingNewSessions() throws {

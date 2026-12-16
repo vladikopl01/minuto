@@ -81,9 +81,13 @@ private struct WeekDetails: View {
                 .foregroundStyle(.secondary)
             Spacer()
             if week.breakSeconds > 0 {
-                Label("\(TimerText.compact(week.breakSeconds)) on breaks", systemImage: "cup.and.saucer")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Breaks: \(duration(week.breakSeconds))")
+                Label {
+                    Text("\(TimerText.compact(week.breakSeconds)) on breaks")
+                } icon: {
+                    SessionKind.rest.historyIcon
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Breaks: \(duration(week.breakSeconds))")
             }
         }
 
@@ -94,26 +98,53 @@ private struct WeekDetails: View {
         }
 
         if let selected {
-            HStack {
-                Text(selected.date, format: .dateTime.weekday(.wide).month(.wide).day())
-                    .font(.headline)
-                Spacer()
-                if let goal {
-                    Text("\(duration(selected.seconds)) of \(TimerText.compact(goal))")
-                } else {
-                    Text(duration(selected.seconds))
-                }
-                if selected.breakSeconds > 0 {
-                    Label(duration(selected.breakSeconds), systemImage: "cup.and.saucer")
-                        .accessibilityLabel("Breaks: \(duration(selected.breakSeconds))")
-                }
-            }
-            .monospacedDigit()
-            .padding(.top, 4)
+            dayHeader(selected)
+                .padding(.top, 4)
 
             SessionList(sessions: selected.sessions)
                 .id(selected.date)
         }
+    }
+
+    private func dayHeader(_ day: SessionWeek.Day) -> some View {
+        let date = Text(day.date, format: .dateTime.weekday(.wide).month(.wide).day())
+            .font(.headline)
+        let totals = HStack(spacing: 10) {
+            if let goal {
+                let progress = TimerText.goalProgress(focused: day.seconds, goal: goal)
+                Text(progress)
+                    .accessibilityLabel("\(progress) of daily focus goal of \(duration(goal))")
+                    .help("Daily focus goal: \(TimerText.compact(goal))")
+                Divider().frame(height: 12)
+            }
+            sessionTotal(.focus, seconds: day.seconds)
+            Divider().frame(height: 12)
+            sessionTotal(.rest, seconds: day.breakSeconds)
+        }
+        .monospacedDigit()
+
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                date
+                Spacer()
+                totals
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                date
+                totals
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func sessionTotal(_ kind: SessionKind, seconds: Int64) -> some View {
+        Label {
+            Text(duration(seconds))
+        } icon: {
+            kind.historyIcon
+        }
+        .accessibilityLabel("\(kind.title): \(duration(seconds))")
+        .help(kind.title)
     }
 
     private func dayButton(_ day: SessionWeek.Day, peak: Int64, selected: Bool) -> some View {
@@ -127,7 +158,7 @@ private struct WeekDetails: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.accentColor.opacity(selected ? 1 : 0.5))
+                    .fill(SessionKind.focus.tint.opacity(selected ? 1 : 0.5))
                     .frame(width: 24, height: day.seconds > 0 ? max(2, 64 * fraction) : 0)
                     .frame(height: 64, alignment: .bottom)
                 Text(day.date, format: .dateTime.weekday(.abbreviated))
@@ -135,7 +166,7 @@ private struct WeekDetails: View {
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .background(Color.accentColor.opacity(selected ? 0.12 : 0), in: .rect(cornerRadius: 10))
+            .background(SessionKind.focus.tint.opacity(selected ? 0.12 : 0), in: .rect(cornerRadius: 10))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -158,8 +189,8 @@ struct SessionList: View {
         List {
             ForEach(sessions.enumerated(), id: \.offset) { _, session in
                 sessionRow(session)
-                    .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
                     .padding(.trailing, gutter)
+                    .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -210,14 +241,18 @@ struct SessionList: View {
                 Text(session.kind.title)
                     .fontWeight(.medium)
             } icon: {
-                Image(systemName: completed ? "checkmark.circle.fill" : "stop.circle.fill")
-                    .foregroundStyle(completed ? .green : .orange)
+                session.kind.historyIcon
             }
-            .frame(minWidth: 96, alignment: .leading)
-            Text(completed ? "Completed" : "Stopped early")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer()
+            .frame(minWidth: 80, alignment: .leading)
+            Label {
+                Text(completed ? "Completed" : "Stopped early")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: completed ? "checkmark.circle.fill" : "stop.fill")
+                    .foregroundStyle(completed ? .green : .red)
+            }
+            Spacer(minLength: 0)
             HStack(spacing: 4) {
                 Text(duration(session.elapsedSeconds))
                     .fontWeight(.medium)
@@ -231,6 +266,13 @@ struct SessionList: View {
         .monospacedDigit()
         .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension SessionKind {
+    var historyIcon: some View {
+        Image(systemName: systemImage)
+            .foregroundStyle(controlTint)
     }
 }
 

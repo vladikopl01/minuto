@@ -36,6 +36,10 @@ enum TimerText {
         minutes.isMultiple(of: 60) ? "\(minutes / 60)h" : "\(minutes)m"
     }
 
+    static func goalProgress(focused: Int64, goal: Int64) -> String {
+        "\(min(focused, goal) * 100 / goal)%"
+    }
+
     static func roundedUpSeconds(_ duration: Duration) -> Int64 {
         let (seconds, attoseconds) = duration.components
         return seconds + (attoseconds > 0 ? 1 : 0)

@@ -348,7 +348,7 @@ struct SessionStats: View {
         HStack(spacing: 8) {
             stat("Previous", value: records.last { !$0.kind.isBreak }.map { TimerText.clock($0.elapsedSeconds) } ?? "—")
             stat(
-                goal.map { "Today · \(min(totals.today, $0) * 100 / $0)%" } ?? "Today",
+                goal.map { "Today · \(TimerText.goalProgress(focused: totals.today, goal: $0))" } ?? "Today",
                 value: TimerText.compact(totals.today)
             )
             .help(goal.map { "Daily focus goal: \(TimerText.compact($0))" } ?? "Time focused today")
