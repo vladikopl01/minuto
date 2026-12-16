@@ -163,6 +163,9 @@ func pausingPreservesMenuBarSizeAndTint(scale: CGFloat) throws {
     #expect(reopened.durationInput == "60")
     #expect(!reopened.pausesDuringSleep)
     #expect(reopened.run == nil)
-    #expect(reopened.records == [SessionRecord(endedAt: endedAt, scheduledSeconds: 3_600, elapsedSeconds: 1_200)])
+    #expect(
+        reopened.records == [
+            SessionRecord(endedAt: endedAt, scheduledSeconds: 3_600, elapsedSeconds: 1_200, kind: .focus)
+        ])
     #expect(SessionTotals(records: reopened.records, now: endedAt).today == 1_200)
 }

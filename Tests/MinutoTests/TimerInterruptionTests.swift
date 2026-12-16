@@ -7,7 +7,8 @@ struct TimerInterruptionTests {
     private let locked = Notification.Name("com.apple.screenIsLocked")
     private let unlocked = Notification.Name("com.apple.screenIsUnlocked")
 
-    @Test func menuIconFollowsPausesAndCompletion() throws {
+    @Test(arguments: [SessionKind.focus, .rest])
+    func menuIconFollowsPausesAndCompletion(kind: SessionKind) throws {
         try withTimer { timer in
             #expect(timer.menuIcon == .relay)
             timer.pause()
@@ -18,13 +19,14 @@ struct TimerInterruptionTests {
             #expect(timer.menuIcon == .relay)
 
             // A lock arriving just after the deadline must show completion, not pause.
+            if kind == .rest { timer.switchMode() }
             timer.durationInput = "1"
             timer.start(at: ClockReading(awake: .now.advanced(by: .seconds(-61))))
             timer.handleSystemEvent(Notification(name: locked))
             timer.handleSystemEvent(Notification(name: unlocked))
             #expect(timer.menuIcon == .bell)
             timer.start()
-            #expect(timer.menuIcon == .relay)
+            #expect(timer.menuIcon == (kind == .focus ? .rest : .relay))
         }
     }
 

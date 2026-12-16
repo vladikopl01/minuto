@@ -3,6 +3,7 @@ import SwiftUI
 
 private let timerDigits = Font.system(size: 52, weight: .semibold, design: .rounded).monospacedDigit()
 private let readoutHeight: CGFloat = 88
+private let sectionSpacing: CGFloat = 10
 private let quickAdjustments = [-30, -10, -5, 5, 10, 30]
 private let extensionMinutes = quickAdjustments.filter { $0 > 0 }
 
@@ -37,18 +38,8 @@ struct TimerPopover: View {
     }
 
     private var timerSection: some View {
-        VStack(spacing: 10) {
-            Group {
-                if let run = timer.run {
-                    Text(run.deadline == nil ? "Paused" : "Time remaining")
-                } else if timer.didComplete {
-                    Label("Timer complete", systemImage: "checkmark.circle.fill")
-                } else {
-                    Text("Duration")
-                }
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.secondary)
+        VStack(spacing: sectionSpacing) {
+            sessionHeader
 
             if let run = timer.run {
                 VStack(spacing: 8) {
@@ -70,6 +61,26 @@ struct TimerPopover: View {
             }
 
             timerControls
+        }
+    }
+
+    @ViewBuilder
+    private var sessionHeader: some View {
+        if let run = timer.run {
+            Label {
+                Text(run.deadline == nil ? "\(run.kind.title) paused" : run.kind.title)
+            } icon: {
+                if run.deadline == nil {
+                    Image(systemName: "pause.fill")
+                } else {
+                    Image(systemName: run.kind.isBreak ? "cup.and.saucer" : "target")
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .frame(height: SessionControls.height)
+        } else {
+            SessionControls(timer: timer)
         }
     }
 
@@ -196,7 +207,7 @@ struct TimerPopover: View {
                 .buttonStyle(.bordered)
             } else {
                 Button(action: start) {
-                    Label("Start Timer", systemImage: "play.fill")
+                    Label("Start \(timer.selectedKind.title)", systemImage: "play.fill")
                         .frame(maxWidth: .infinity, minHeight: 24)
                 }
                 .buttonStyle(.borderedProminent)
@@ -298,7 +309,7 @@ struct SessionStats: View {
         let totals = SessionTotals(records: records)
 
         HStack(spacing: 8) {
-            stat("Previous", value: records.last.map { TimerText.clock($0.elapsedSeconds) } ?? "—")
+            stat("Previous", value: records.last { !$0.kind.isBreak }.map { TimerText.clock($0.elapsedSeconds) } ?? "—")
             stat("Today", value: TimerText.compact(totals.today))
             stat("All time", value: TimerText.compact(totals.allTime))
         }

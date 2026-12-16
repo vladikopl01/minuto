@@ -32,6 +32,10 @@ enum MenuBarTimeFormat: String, CaseIterable {
 }
 
 enum TimerText {
+    static func preset(_ minutes: Int) -> String {
+        minutes.isMultiple(of: 60) ? "\(minutes / 60)h" : "\(minutes)m"
+    }
+
     static func roundedUpSeconds(_ duration: Duration) -> Int64 {
         let (seconds, attoseconds) = duration.components
         return seconds + (attoseconds > 0 ? 1 : 0)

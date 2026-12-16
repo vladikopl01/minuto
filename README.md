@@ -57,7 +57,9 @@ Only continue if you trust the source and are sure the download hasn’t been al
 
 ## Features
 
-- **Menu bar timer** — Start, pause, or stop a countdown. Add 5, 10, or 30 minutes without changing your usual duration.
+- **Menu bar timer** — Choose a preset or enter minutes. Start, pause, or stop the countdown and add 5, 10, or 30 minutes while it runs.
+- **Focus and breaks** — Switch between **Focus** and **Break**. Each mode remembers its last duration and waits for you to start it.
+- **Saved timers** — Save up to three durations per mode in **Settings → Sessions**. Break starts at 15 minutes, with 5m, 15m, and 30m presets.
 - **Quick access** — Launch Minuto at login and set a global shortcut to start, pause, or resume from any app. Both are optional.
 - **Timer notifications** — Choose **Repeat** in the alert to start a timer of the same length, including any extra minutes.
 - **Automatic pausing** — By default, the timer pauses when your Mac sleeps or locks and resumes once it’s awake and unlocked.

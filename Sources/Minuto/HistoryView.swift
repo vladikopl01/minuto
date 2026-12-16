@@ -188,17 +188,23 @@ struct SessionList: View {
     }
 
     private func sessionRow(_ session: SessionRecord) -> some View {
-        let completed = session.elapsedSeconds == session.scheduledSeconds
-        return HStack(spacing: 12) {
+        let completed = session.completed
+        return HStack(spacing: 10) {
             Text(session.endedAt, style: .time)
                 .foregroundStyle(.secondary)
+                .frame(minWidth: 42, alignment: .trailing)
                 .accessibilityLabel("Ended at \(session.endedAt, style: .time)")
             Label {
-                Text(completed ? "Completed" : "Stopped early")
+                Text(session.kind.title)
+                    .fontWeight(.medium)
             } icon: {
                 Image(systemName: completed ? "checkmark.circle.fill" : "stop.circle.fill")
                     .foregroundStyle(completed ? .green : .orange)
             }
+            .frame(minWidth: 96, alignment: .leading)
+            Text(completed ? "Completed" : "Stopped early")
+                .font(.callout)
+                .foregroundStyle(.secondary)
             Spacer()
             HStack(spacing: 4) {
                 Text(duration(session.elapsedSeconds))
@@ -208,6 +214,7 @@ struct SessionList: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .fixedSize()
         }
         .monospacedDigit()
         .padding(.vertical, 5)

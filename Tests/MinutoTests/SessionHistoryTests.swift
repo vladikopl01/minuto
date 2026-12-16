@@ -12,6 +12,50 @@ struct SessionHistoryTests {
         calendar.firstWeekday = 2
     }
 
+    @Test func legacyTimersAndPartialFocusCountTowardGoalsWhileBreaksStaySeparate() throws {
+        let data = Data(#"[{"endedAt":0,"scheduledSeconds":1800,"elapsedSeconds":900}]"#.utf8)
+        var records = try JSONDecoder().decode([SessionRecord].self, from: data)
+        let legacy = try #require(records.first)
+        #expect(legacy.kind == .focus)
+        let now = legacy.endedAt
+        records.append(SessionRecord(endedAt: now, scheduledSeconds: 300, elapsedSeconds: 300, kind: .rest))
+        records.append(SessionRecord(endedAt: now, scheduledSeconds: 900, elapsedSeconds: 720, kind: .rest))
+        records.append(SessionRecord(endedAt: now, scheduledSeconds: 600, elapsedSeconds: 450, kind: .focus))
+        records.append(SessionRecord(endedAt: now, scheduledSeconds: 60, elapsedSeconds: 60))
+        let week = try #require(SessionWeek(containing: now, records: records, now: now, calendar: calendar))
+        #expect(week.seconds == 1_410)
+        #expect(week.breakSeconds == 1_020)
+        #expect(week.days.first(where: { !$0.sessions.isEmpty })?.breakSeconds == 1_020)
+        #expect(week.sessionCount == 5)
+        let totals = SessionTotals(records: records, now: now, calendar: calendar)
+        #expect(totals.today == 1_410)
+        #expect(totals.allTime == 1_410)
+    }
+
+    @Test func earlierBuildsKeepTheirDurationsAndLabelsWhenAppendingNewSessions() throws {
+        let data = Data(
+            """
+            [{"endedAt":0,"scheduledSeconds":1800,"elapsedSeconds":900,"kind":"focus","label":"Design"},
+             {"endedAt":1,"scheduledSeconds":300,"elapsedSeconds":300,"kind":"rest"},
+             {"endedAt":2,"scheduledSeconds":900,"elapsedSeconds":660,"kind":"longBreak"},
+             {"endedAt":3,"scheduledSeconds":600,"elapsedSeconds":120,"kind":"timer"}]
+            """.utf8)
+        var records = try JSONDecoder().decode([SessionRecord].self, from: data)
+        #expect(records.map(\.kind) == [.focus, .rest, .rest, .focus])
+        #expect(records.map(\.elapsedSeconds) == [900, 300, 660, 120])
+        #expect(SessionTotals(records: records).allTime == 1_020)
+        records.append(SessionRecord(endedAt: .now, scheduledSeconds: 900, elapsedSeconds: 600, kind: .rest))
+        let encoded = try JSONEncoder().encode(records)
+        #expect(try JSONDecoder().decode([SessionRecord].self, from: encoded) == records)
+        let saved = try #require(JSONSerialization.jsonObject(with: encoded) as? [[String: Any]])
+        #expect(saved.first?["label"] as? String == "Design")
+    }
+
+    @Test func unrecognizedHistoryIsNotSilentlyCountedAsFocus() {
+        let data = Data(#"[{"endedAt":0,"scheduledSeconds":600,"elapsedSeconds":300,"kind":"unknown"}]"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode([SessionRecord].self, from: data) }
+    }
+
     @Test func historyFadesOnlyWhereMoreRowsAreAvailable() {
         func edges(at offset: CGFloat, height: CGFloat = 300) -> Edge.Set {
             SessionList.overflowingEdges(

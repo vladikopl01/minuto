@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import UserNotifications
 @testable import Minuto
@@ -20,6 +21,277 @@ final class TimerControlTests {
     isolated deinit {
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: store.url)
+    }
+
+    @Test func focusAndBreaksWaitForTheUserToStartTheNextSession() throws {
+        let start = ClockReading()
+        timer.sessions.focusMinutes = 25
+        timer.sessions.breakMinutes = 4
+        timer.start(at: start)
+        timer.stop(at: ClockReading(awake: start.awake.advanced(by: .seconds(60))))
+        #expect(timer.selectedKind == .focus)
+        #expect(timer.run == nil)
+
+        timer.start(at: start)
+        let end = ClockReading(awake: start.awake.advanced(by: .seconds(1_500)))
+        timer.extend(by: 5, at: end)
+        #expect(timer.run == nil)
+        #expect(timer.selectedKind == .rest)
+        #expect(timer.durationInput == "4")
+        let focus = try #require(timer.records.last)
+        #expect(focus.kind == .focus)
+        #expect(
+            TimerNotifications.request(for: focus).content.categoryIdentifier
+                == TimerNotifications.focusCategory.identifier)
+        #expect(TimerNotifications.focusCategory.actions.first?.title == "Start Break")
+
+        timer.start(at: end)
+        #expect(timer.run?.kind == .rest)
+        #expect(timer.run?.duration == .seconds(240))
+        timer.extend(by: 5, at: ClockReading(awake: end.awake.advanced(by: .seconds(240))))
+        let rest = try #require(timer.records.last)
+        #expect(rest.kind == .rest)
+        #expect(TimerNotifications.request(for: rest).content.title == "Break complete")
+        #expect(TimerNotifications.breakCategory.actions.first?.title == "Start Focus")
+        #expect(
+            TimerNotifications.request(for: rest).content.categoryIdentifier
+                == TimerNotifications.breakCategory.identifier)
+        #expect(timer.run == nil)
+        #expect(timer.selectedKind == .focus)
+        #expect(timer.durationInput == "25")
+
+        let reopened = TimerModel(defaults: defaults, store: store)
+        reopened.continueCycle(from: focus.notificationID)
+        #expect(reopened.run == nil)
+        reopened.durationInput = ""
+        reopened.continueCycle(from: rest.notificationID)
+        #expect(reopened.run?.kind == .focus)
+        #expect(reopened.run?.duration == .seconds(1_500))
+        reopened.stop()
+        reopened.switchMode()
+        #expect(reopened.durationInput == "4")
+    }
+
+    @Test func switchingModesKeepsBothEditsWithoutChangingSavedTimersOrStarting() {
+        timer.durationInput = "60"
+        timer.switchMode()
+        #expect(timer.selectedKind == .rest)
+        #expect(timer.durationInput == "15")
+
+        timer.adjustDuration(by: 5)
+        timer.switchMode()
+        #expect(timer.selectedKind == .focus)
+        #expect(timer.durationInput == "60")
+        timer.switchMode()
+        #expect(timer.selectedKind == .rest)
+        #expect(timer.durationInput == "20")
+        #expect(timer.run == nil)
+        #expect(timer.sessions.focusMinutes == 30)
+        #expect(timer.sessions.breakMinutes == 15)
+
+        timer.start()
+        timer.switchMode()
+        #expect(timer.selectedKind == .rest)
+        #expect(timer.run?.duration == .seconds(1_200))
+        #expect(timer.sessions[presetsFor: .focus] == [15, 30, 60])
+        #expect(timer.sessions[presetsFor: .rest] == [5, 15, 30])
+    }
+
+    @Test func switchingModesUsesFreshSettingsAndSkipsInvalidEdits() {
+        timer.durationInput = "45"
+        timer.switchMode()
+        timer.sessions.focusMinutes = 25
+        timer.durationInput = ""
+        timer.switchMode()
+        #expect(timer.durationInput == "25")
+        timer.switchMode()
+        #expect(timer.durationInput == "15")
+
+        #expect(timer.selectedKind == .rest)
+    }
+
+    @Test func sessionControlsKeepOneRowAtPopoverWidth() throws {
+        func size() throws -> CGSize {
+            let renderer = ImageRenderer(content: SessionControls(timer: timer))
+            renderer.proposedSize = ProposedViewSize(width: 276, height: 0)
+            return try #require(renderer.nsImage).size
+        }
+
+        let focus = try size()
+        #expect(focus.width == 276)
+        timer.sessions.removePreset(15, for: .focus)
+        timer.sessions.addPreset(90, for: .focus)
+        #expect(try size() == focus)
+        timer.switchMode()
+        #expect(try size() == focus)
+        for minutes in timer.sessions[presetsFor: .rest] { timer.sessions.removePreset(minutes, for: .rest) }
+        #expect(try size() == focus)
+    }
+
+    @Test(arguments: [[7, 23, 45], [15, 30, 60], [20, 90], [5]])
+    func eachModeRendersItsOwnSavedTimersInTheSamePlace(minutes: [Int]) throws {
+        func savedTimers() throws -> (positions: [Range<Int>], coverage: [CGFloat]) {
+            let renderer = ImageRenderer(content: SessionControls(timer: timer))
+            renderer.proposedSize = ProposedViewSize(width: 276, height: 0)
+            let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            // Separate the saved timers from the mode switch at the last gap in the row.
+            let spans = (0..<image.pixelsWide).split { x in
+                image.colorAt(x: x, y: image.pixelsHigh / 2)?.alphaComponent == 0
+            }
+            #expect(spans.count == minutes.count + 1)
+            let width = try #require(spans.last?.first)
+            let coverage = (0..<image.pixelsHigh).flatMap { y in
+                (0..<width).map { x in image.colorAt(x: x, y: y)?.alphaComponent ?? 0 }
+            }
+            return (Array(spans.dropLast()), coverage)
+        }
+
+        func replacePresets(_ kind: SessionKind, with values: [Int]) {
+            for preset in timer.sessions[presetsFor: kind] { timer.sessions.removePreset(preset, for: kind) }
+            for value in values { timer.sessions.addPreset(value, for: kind) }
+        }
+
+        replacePresets(.focus, with: minutes)
+        replacePresets(.rest, with: Array([6, 18, 55].prefix(minutes.count)))
+        timer.durationInput = "23"
+        let focus = try savedTimers()
+        timer.switchMode()
+        timer.durationInput = "23"
+        let other = try savedTimers()
+        #expect(other.positions == focus.positions)
+        #expect(zip(other.coverage, focus.coverage).contains { abs($0 - $1) > 0.1 })
+
+        replacePresets(.rest, with: minutes)
+        let rest = try savedTimers()
+        #expect(rest.positions == focus.positions)
+        #expect(rest.coverage.count == focus.coverage.count)
+        // Core Text can round antialiased glyph edges differently across renders.
+        let difference = zip(rest.coverage, focus.coverage).map { abs($0 - $1) }.max() ?? 0
+        #expect(difference <= 2.0 / 255)
+    }
+
+    @Test func aBreakCanBeChosenFirstAndKeepsItsOwnDuration() throws {
+        timer.switchMode()
+        #expect(timer.durationInput == "15")
+        #expect(timer.run == nil)
+        timer.durationInput = "20"
+        timer.toggleTimer()
+        let run = try #require(timer.run)
+        #expect(run.kind == .rest)
+        #expect(run.duration == .seconds(1_200))
+        #expect(timer.menuIcon == .rest)
+        timer.switchMode()
+        #expect(timer.selectedKind == .rest)
+        timer.pause()
+        timer.switchMode()
+        #expect(timer.selectedKind == .rest)
+        timer.resume()
+        timer.sessions.removePreset(15, for: .rest)
+        timer.sessions.addPreset(18, for: .rest)
+        #expect(timer.run?.duration == .seconds(1_200))
+        timer.extend(by: 5, at: ClockReading(awake: .now.advanced(by: .seconds(1_200))))
+        let rest = try #require(timer.records.last)
+        #expect(rest.kind == .rest)
+        #expect(rest.elapsedSeconds == 1_200)
+        #expect(timer.selectedKind == .focus)
+        #expect(timer.run == nil)
+        #expect(timer.durationInput == "30")
+        #expect(
+            TimerNotifications.request(for: rest).content.categoryIdentifier
+                == TimerNotifications.breakCategory.identifier)
+        let reopened = TimerModel(defaults: defaults, store: store)
+        reopened.switchMode()
+        #expect(reopened.durationInput == "20")
+        #expect(reopened.sessions[presetsFor: .rest] == [5, 18, 30])
+        reopened.continueCycle(from: rest.notificationID)
+        #expect(reopened.run?.kind == .focus)
+    }
+
+    @Test func completedFocusOffersOneBreakAcrossLaunches() throws {
+        let start = ClockReading()
+        timer.start(at: start)
+        timer.extend(by: 5, at: ClockReading(awake: start.awake.advanced(by: .seconds(1_800))))
+        let record = try #require(timer.records.last)
+        #expect(timer.selectedKind == .rest)
+        #expect(timer.durationInput == "15")
+        let reopened = TimerModel(defaults: defaults, store: store)
+        reopened.continueCycle(from: record.notificationID)
+        let rest = try #require(reopened.run)
+        #expect(rest.kind == .rest)
+        #expect(rest.duration == .seconds(900))
+        reopened.continueCycle(from: record.notificationID)
+        #expect(reopened.run == rest)
+    }
+
+    @Test func oldBreakDefaultChangesOnceAndNewFiveMinuteChoicesStick() {
+        let data = Data(
+            """
+            {"focusMinutes":40,"breakMinutes":5,"goalMinutes":90,"goalEnabled":true,"presets":[20,40]}
+            """.utf8)
+        defaults.set(data, forKey: "sessionSettings")
+        let upgraded = TimerModel(defaults: defaults, store: store)
+        upgraded.switchMode()
+        #expect(upgraded.durationInput == "15")
+        #expect(upgraded.sessions[presetsFor: .rest] == [5, 15, 30])
+        upgraded.durationInput = "5"
+        upgraded.start()
+        upgraded.stop()
+
+        let reopened = TimerModel(defaults: defaults, store: store)
+        #expect(reopened.sessions[presetsFor: .focus] == [20, 40])
+        #expect(reopened.sessions.dailyGoal == 5_400)
+        reopened.switchMode()
+        #expect(reopened.durationInput == "5")
+    }
+
+    @Test func existingSessionPreferencesKeepTheirBreakAndPresets() {
+        let data = Data(
+            """
+            {"focusEnabled":true,"focusMinutes":40,"breakMinutes":7,"goalMinutes":90,"goalEnabled":true,"presets":[20,40]}
+            """.utf8)
+        defaults.set(data, forKey: "sessionSettings")
+        let reopened = TimerModel(defaults: defaults, store: store)
+        #expect(reopened.durationInput == "40")
+        #expect(reopened.sessions.dailyGoal == 5_400)
+        #expect(reopened.sessions[presetsFor: .focus] == [20, 40])
+        reopened.switchMode()
+        #expect(reopened.durationInput == "7")
+    }
+
+    @Test func olderSettingsKeepTheFirstThreeTimersAndTheirGoal() {
+        let data = Data(
+            """
+            {"focusEnabled":false,"focusMinutes":40,"breakMinutes":7,"longBreakMinutes":18,
+             "goalMinutes":90,"goalEnabled":true,"presets":[7,23,45,60,90]}
+            """.utf8)
+        defaults.set(data, forKey: "sessionSettings")
+        let reopened = TimerModel(defaults: defaults, store: store)
+        #expect(reopened.selectedKind == .focus)
+        #expect(reopened.sessions[presetsFor: .focus] == [7, 23, 45])
+        reopened.switchMode()
+        #expect(reopened.selectedKind == .rest)
+        #expect(reopened.sessions[presetsFor: .rest] == [5, 15, 30])
+        #expect(reopened.sessions.dailyGoal == 5_400)
+        reopened.sessions.removePreset(23, for: .focus)
+        reopened.sessions.addPreset(40, for: .focus)
+        #expect(SessionSettings.load(from: defaults)[presetsFor: .focus] == [7, 40, 45])
+    }
+
+    @Test(arguments: [SessionKind.focus, .rest])
+    func savedTimersAreLimitedAndPersistIndependently(kind: SessionKind) {
+        let otherTimers = timer.sessions[presetsFor: kind.nextSession]
+        let original = timer.sessions[presetsFor: kind]
+        timer.sessions.addPreset(25, for: kind)
+        #expect(timer.sessions[presetsFor: kind] == original)
+        timer.sessions.removePreset(15, for: kind)
+        for minutes in [0, -1, 30, Int.max, 25] { timer.sessions.addPreset(minutes, for: kind) }
+        let saved = SessionSettings.load(from: defaults)
+        #expect(saved[presetsFor: kind] == (kind.isBreak ? [5, 25, 30] : [25, 30, 60]))
+        #expect(saved[presetsFor: kind.nextSession] == otherTimers)
+        for minutes in saved[presetsFor: kind] { timer.sessions.removePreset(minutes, for: kind) }
+        let cleared = SessionSettings.load(from: defaults)
+        #expect(cleared[presetsFor: kind].isEmpty)
+        #expect(cleared[presetsFor: kind.nextSession] == otherTimers)
     }
 
     @Test(arguments: [true, false])
@@ -109,8 +381,8 @@ final class TimerControlTests {
         #expect(timer.didComplete)
         let record = try #require(timer.records.last)
         let request = TimerNotifications.request(for: record)
-        #expect(request.content.categoryIdentifier == TimerNotifications.category.identifier)
-        let action = try #require(TimerNotifications.category.actions.first)
+        #expect(request.content.categoryIdentifier == TimerNotifications.focusCategory.identifier)
+        let action = try #require(TimerNotifications.focusCategory.actions.last)
         #expect(action.identifier == TimerNotifications.restartAction)
         #expect(action.title == "Repeat")
 

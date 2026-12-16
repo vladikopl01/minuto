@@ -41,10 +41,12 @@ struct TimerRun: Equatable, Sendable {
         case paused(Duration)
     }
 
+    let kind: SessionKind
     private(set) var duration: Duration
     private var state: State
 
-    init(duration: Duration, pausesDuringSleep: Bool, at now: ClockReading) {
+    init(duration: Duration, pausesDuringSleep: Bool, at now: ClockReading, kind: SessionKind = .focus) {
+        self.kind = kind
         self.duration = duration
         state = .running(TimerDeadline(after: duration, pausesDuringSleep: pausesDuringSleep, at: now))
     }

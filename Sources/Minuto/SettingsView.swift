@@ -13,6 +13,9 @@ struct SettingsView: View {
             Tab("Timer", systemImage: "timer") {
                 timerSettings
             }
+            Tab("Sessions", systemImage: "clock") {
+                SessionSettingsView(settings: $timer.sessions)
+            }
             Tab("Appearance", systemImage: "circle.lefthalf.filled") {
                 appearanceSettings
             }
@@ -100,5 +103,83 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct SessionSettingsView: View {
+    @Binding var settings: SessionSettings
+
+    var body: some View {
+        Form {
+            SavedTimersSection(kind: .focus, settings: $settings)
+            SavedTimersSection(kind: .rest, settings: $settings)
+        }
+    }
+}
+
+private struct SavedTimersSection: View {
+    let kind: SessionKind
+    @Binding var settings: SessionSettings
+    @State private var newPreset = ""
+
+    private var presets: [Int] { settings[presetsFor: kind] }
+
+    var body: some View {
+        Section {
+            if !presets.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: SessionSettings.presetLimit)) {
+                    ForEach(presets, id: \.self) { minutes in
+                        HStack {
+                            Text(TimerText.preset(minutes))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer()
+                            Button("Remove", systemImage: "xmark.circle.fill") {
+                                settings.removePreset(minutes, for: kind)
+                            }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Remove \(minutes) minute \(kind.title) timer")
+                            .help("Remove \(minutes) minute \(kind.title) timer")
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.fill.quaternary, in: .capsule)
+                    }
+                }
+            }
+            if presets.count < SessionSettings.presetLimit {
+                HStack {
+                    TextField("\(kind.title) duration", text: $newPreset, prompt: Text("Minutes"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addPreset)
+                    Button("Add", action: addPreset)
+                        .disabled(preset == nil)
+                }
+            }
+        } header: {
+            HStack {
+                Text("\(kind.title) timers")
+                Spacer()
+                Text("\(presets.count) of \(SessionSettings.presetLimit)")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var preset: Int? {
+        guard let minutes = SessionSettings.minutes(from: newPreset), settings.canAddPreset(minutes, for: kind) else {
+            return nil
+        }
+        return minutes
+    }
+
+    private func addPreset() {
+        guard let preset else { return }
+        settings.addPreset(preset, for: kind)
+        newPreset = ""
     }
 }

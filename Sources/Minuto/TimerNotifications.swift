@@ -8,29 +8,43 @@ extension SessionRecord {
 @MainActor
 final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
     nonisolated static let restartAction = "start-again"
+    nonisolated static let cycleAction = "next-session"
     private weak var timer: TimerModel?
     private var center: UNUserNotificationCenter?
 
-    static let category: UNNotificationCategory = {
-        let restart = UNNotificationAction(
-            identifier: restartAction, title: "Repeat", options: [.authenticationRequired])
-        return UNNotificationCategory(identifier: "timer-complete", actions: [restart], intentIdentifiers: [])
-    }()
+    private static let repeatTimer = UNNotificationAction(
+        identifier: restartAction, title: "Repeat", options: [.authenticationRequired])
+    static let focusCategory = UNNotificationCategory(
+        identifier: "focus-complete",
+        actions: [
+            UNNotificationAction(identifier: cycleAction, title: "Start Break", options: [.authenticationRequired]),
+            repeatTimer,
+        ], intentIdentifiers: [])
+    static let breakCategory = UNNotificationCategory(
+        identifier: "break-complete",
+        actions: [
+            UNNotificationAction(identifier: cycleAction, title: "Start Focus", options: [.authenticationRequired])
+        ],
+        intentIdentifiers: [])
 
     func install(for timer: TimerModel) {
         self.timer = timer
         let center = UNUserNotificationCenter.current()
         self.center = center
         center.delegate = self
-        center.setNotificationCategories([Self.category])
+        center.setNotificationCategories([Self.focusCategory, Self.breakCategory])
     }
 
     static func request(for record: SessionRecord) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = "Timer complete"
+        content.title = "\(record.kind.title) complete"
         content.body = Duration.seconds(record.scheduledSeconds)
             .formatted(.units(allowed: [.hours, .minutes], width: .wide))
-        content.categoryIdentifier = category.identifier
+        content.categoryIdentifier =
+            switch record.kind {
+            case .focus: focusCategory.identifier
+            case .rest: breakCategory.identifier
+            }
         content.sound = .default
         return UNNotificationRequest(identifier: record.notificationID, content: content, trigger: nil)
     }
@@ -54,8 +68,11 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard response.actionIdentifier == Self.restartAction else { return }
         let identifier = response.notification.request.identifier
-        await timer?.restart(from: identifier)
+        switch response.actionIdentifier {
+        case Self.restartAction: await timer?.restart(from: identifier)
+        case Self.cycleAction: await timer?.continueCycle(from: identifier)
+        default: break
+        }
     }
 }

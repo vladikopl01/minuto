@@ -15,7 +15,7 @@ final class TimerModel {
         static let appearance = "appearance"
     }
 
-    private static let maximumMinutes = Int(Int32.max) / 60
+    private static let maximumMinutes = SessionSettings.validMinutes.upperBound
     private let defaults: UserDefaults
     private let store: SessionStore
     let notifications = TimerNotifications()
@@ -23,9 +23,24 @@ final class TimerModel {
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
     @ObservationIgnored private var historyLoaded = false
-    @ObservationIgnored private var lastUsedMinutes: Int
+    // Keep an unfinished edit across mode switches without writing it to Settings.
+    @ObservationIgnored private var otherModeMinutes: Int?
 
     var durationInput: String
+    private(set) var selectedKind = SessionKind.focus
+    var sessions: SessionSettings {
+        didSet {
+            guard oldValue != sessions else { return }
+            sessions.save(to: defaults)
+            if oldValue.minutes(for: selectedKind) != sessions.minutes(for: selectedKind) {
+                durationInput = String(sessions.minutes(for: selectedKind))
+            }
+            let other = selectedKind.nextSession
+            if oldValue.minutes(for: other) != sessions.minutes(for: other) {
+                otherModeMinutes = nil
+            }
+        }
+    }
     private(set) var run: TimerRun?
     private(set) var menuTime: String?
     private(set) var didComplete = false
@@ -61,8 +76,9 @@ final class TimerModel {
 
         let savedMinutes = defaults.integer(forKey: Key.duration)
         let initialMinutes = (1...Self.maximumMinutes).contains(savedMinutes) ? savedMinutes : 30
-        lastUsedMinutes = initialMinutes
-        durationInput = String(initialMinutes)
+        let settings = SessionSettings.load(from: defaults, initialMinutes: initialMinutes)
+        sessions = settings
+        durationInput = String(settings.focusMinutes)
         pausesDuringSleep = defaults.object(forKey: Key.pausesDuringSleep) as? Bool ?? true
         notificationsEnabled = defaults.bool(forKey: Key.notifications)
         menuBarTimeFormat =
@@ -71,51 +87,75 @@ final class TimerModel {
         loadHistory()
     }
 
-    var inputMinutes: Int? {
-        guard let minutes = Int(durationInput.trimmingCharacters(in: .whitespacesAndNewlines)),
-            (1...Self.maximumMinutes).contains(minutes)
-        else { return nil }
-        return minutes
+    var inputMinutes: Int? { SessionSettings.minutes(from: durationInput) }
+
+    func switchMode() {
+        selectSession(selectedKind.nextSession, minutes: otherModeMinutes)
+    }
+
+    private func selectSession(_ kind: SessionKind, minutes: Int? = nil) {
+        guard run == nil else { return }
+        if kind != selectedKind { otherModeMinutes = inputMinutes }
+        selectedKind = kind
+        durationInput = String(minutes ?? sessions.minutes(for: kind))
     }
 
     var menuIcon: MenuBarIcon {
         if let run, run.deadline == nil { return .pause }
+        if run?.kind.isBreak == true { return .rest }
         return didComplete ? .bell : .relay
     }
 
     var menuAccessibilityLabel: String {
-        if let menuTime {
-            return run?.deadline == nil ? "Minuto, paused with \(menuTime) remaining" : "Minuto, \(menuTime) remaining"
+        if let menuTime, let run {
+            let state = run.deadline == nil ? "\(run.kind.title) paused" : run.kind.title
+            return "Minuto, \(state), \(menuTime) remaining"
         }
-        return didComplete ? "Minuto, timer complete" : "Minuto"
+        if didComplete, let last = records.last { return "Minuto, \(last.kind.title) complete" }
+        return "Minuto"
     }
 
     func adjustDuration(by change: Int) {
-        let minutes = inputMinutes ?? lastUsedMinutes
+        let minutes = inputMinutes ?? sessions.minutes(for: selectedKind)
         durationInput = String(min(Self.maximumMinutes, max(1, minutes + change)))
     }
 
     func start(at now: ClockReading = .init()) {
         guard run == nil, let minutes = inputMinutes else { return }
-        defaults.set(minutes, forKey: Key.duration)
-        lastUsedMinutes = minutes
+        switch selectedKind {
+        case .focus: sessions.focusMinutes = minutes
+        case .rest: sessions.breakMinutes = minutes
+        }
         durationInput = String(minutes)
-        begin(duration: .seconds(minutes * 60), at: now)
+        begin(selectedKind, duration: .seconds(minutes * 60), at: now)
     }
 
     func restart(from notificationID: String) {
-        guard run == nil, let record = records.last,
-            record.notificationID == notificationID, record.scheduledSeconds == record.elapsedSeconds,
+        guard let record = completedSession(for: notificationID), !record.kind.isBreak,
             (1...Int64(Self.maximumMinutes * 60)).contains(record.scheduledSeconds)
         else { return }
-        begin(duration: .seconds(record.scheduledSeconds), at: .init())
+        selectSession(record.kind)
+        begin(record.kind, duration: .seconds(record.scheduledSeconds), at: .init())
     }
 
-    private func begin(duration: Duration, at now: ClockReading) {
+    func continueCycle(from notificationID: String) {
+        guard let record = completedSession(for: notificationID) else { return }
+        selectSession(record.kind.nextSession)
+        start()
+    }
+
+    private func completedSession(for notificationID: String) -> SessionRecord? {
+        guard run == nil, let record = records.last, record.completed,
+            record.notificationID == notificationID
+        else { return nil }
+        return record
+    }
+
+    private func begin(_ kind: SessionKind, duration: Duration, at now: ClockReading) {
         if notificationsEnabled, let previous = records.last { notifications.clear(previous) }
         didComplete = false
         pauseReasons.remove(.manual)
-        run = TimerRun(duration: duration, pausesDuringSleep: pausesDuringSleep, at: now)
+        run = TimerRun(duration: duration, pausesDuringSleep: pausesDuringSleep, at: now, kind: kind)
         applyPauseState(at: now)
     }
 
@@ -251,12 +291,14 @@ final class TimerModel {
         let record = SessionRecord(
             endedAt: endedAt,
             scheduledSeconds: run.duration.components.seconds,
-            elapsedSeconds: elapsed.components.seconds
+            elapsedSeconds: elapsed.components.seconds,
+            kind: run.kind
         )
         records.append(record)
 
         self.run = nil
         didComplete = completed
+        if completed { selectSession(run.kind.nextSession) }
         updateCountdown()
         saveHistory()
 
@@ -291,7 +333,9 @@ final class TimerModel {
     private func sendCompletionNotification(for record: SessionRecord) {
         Task { [weak self] in
             do {
-                guard let self, self.didComplete, self.records.last == record, self.notificationsEnabled else { return }
+                guard let self, self.didComplete, self.records.last?.notificationID == record.notificationID,
+                    self.notificationsEnabled
+                else { return }
                 try await self.notifications.send(for: record)
             } catch {
                 self?.notificationMessage = "Couldn’t send the timer notification."

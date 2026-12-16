@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MenuBarIcon {
-    case relay, pause, bell
+    case relay, pause, bell, rest
 
     static let size = CGSize(width: 16, height: 16)
 
@@ -10,6 +10,7 @@ enum MenuBarIcon {
         case .relay: Image(nsImage: Self.relayTemplate)
         case .pause: Image(systemName: "pause.fill")
         case .bell: Image(systemName: "bell.fill")
+        case .rest: Image(systemName: "cup.and.saucer.fill")
         }
     }
 
