@@ -64,6 +64,7 @@ Only continue if you trust the source and are sure the download hasn’t been al
 - **Timer notifications** — Choose **Repeat** in the alert to start a timer of the same length, including any extra minutes.
 - **Automatic pausing** — By default, the timer pauses when your Mac sleeps or locks and resumes once it’s awake and unlocked.
 - **Local history** — See the type, status, and duration of each session. Even partial focus sessions count toward your daily goal. Breaks appear separately.
+- **Optional updates** — Release builds with a signed update feed can check for updates and install them after your timer ends. Manage this in **Settings → Updates**.
 
 ## Build from source
 

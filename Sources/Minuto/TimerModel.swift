@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import UserNotifications
 
@@ -228,7 +228,7 @@ final class TimerModel {
 
     func quit() {
         stop()
-        exit(EXIT_SUCCESS)
+        NSApplication.shared.terminate(nil)
     }
 
     func setNotificationsEnabled(_ value: Bool) async {

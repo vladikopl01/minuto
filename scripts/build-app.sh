@@ -3,8 +3,8 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
-swift build --configuration release --arch arm64 -Xswiftc -warnings-as-errors
-bin_dir=$(swift build --configuration release --arch arm64 --show-bin-path)
+swift build --disable-keychain --force-resolved-versions --configuration release --arch arm64 -Xswiftc -warnings-as-errors
+bin_dir=$(swift build --disable-keychain --force-resolved-versions --configuration release --arch arm64 --show-bin-path)
 output=${1:-$PWD/.build}
 destination="$output/Minuto.app"
 
@@ -16,12 +16,16 @@ app="$stage/Minuto.app"
 plist="$app/Contents/Info.plist"
 resources="$app/Contents/Resources"
 
-mkdir -p "$app/Contents/MacOS" "$resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$resources"
 install -m 755 "$bin_dir/Minuto" "$app/Contents/MacOS/Minuto"
+ditto "$bin_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+cp .build/artifacts/sparkle/Sparkle/LICENSE "$resources/Sparkle-LICENSE"
 cp Resources/Assets.car Resources/AppIcon.icns LICENSE "$resources/"
 cp Resources/Info.plist "$plist"
 
 if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+    : "${SPARKLE_PUBLIC_KEY:?A release requires the Sparkle public key}"
+    plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$plist"
     plutil -replace CFBundleShortVersionString -string "${GITHUB_REF_NAME#v}" "$plist"
     plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER" "$plist"
 elif [ "$output" = "$PWD/.build" ]; then

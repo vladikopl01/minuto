@@ -5,22 +5,27 @@ import SwiftUI
 struct MinutoApp: App {
     @State private var timer: TimerModel
     private let shortcut: TimerShortcut
+    private let updates: AppUpdates
 
     init() {
         let timer = TimerModel()
         timer.notifications.install(for: timer)
         timer.observeSystemEvents()
         shortcut = TimerShortcut(hotKey: GlobalHotKey(action: timer.toggleTimer))
+        updates = AppUpdates(timer: timer)
         _timer = State(initialValue: timer)
     }
 
     var body: some Scene {
         MenuBarExtra {
-            TimerPopover(timer: timer)
+            TimerPopover(timer: timer, updates: updates)
         } label: {
             TimerMenuBarLabel(timer: timer)
         }
         .menuBarExtraStyle(.window)
+        .onChange(of: timer.run == nil) { _, idle in
+            if idle { updates.installIfIdle() }
+        }
         // The menu bar panel can ignore a view's preferred color scheme.
         .onChange(of: timer.appearance, initial: true) { _, appearance in
             NSApplication.shared.appearance = appearance.nativeAppearance
@@ -36,7 +41,7 @@ struct MinutoApp: App {
         .windowResizability(.contentMinSize)
 
         Window("Minuto Settings", id: SettingsView.windowID) {
-            SettingsView(timer: timer, shortcut: shortcut)
+            SettingsView(timer: timer, shortcut: shortcut, updates: updates)
         }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)

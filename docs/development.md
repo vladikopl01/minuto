@@ -20,6 +20,7 @@ Run `sh scripts/check.sh` before pushing. It runs the same lint, test, and packa
 | `sh scripts/test.sh` | Run the Swift tests. |
 | `sh scripts/build-app.sh` | Rebuild and verify `.build/Minuto.app` in place, incrementing its local build number. |
 | `sh scripts/package-app.sh` | Build a clean app in a temporary directory, then create and verify `.build/Minuto-macOS-arm64.zip`. |
+| `sh scripts/test-updates.sh` | Build a temporary release with a disposable signing key. Verify its version and signatures, then check that changing either the ZIP or the feed invalidates the signature. |
 
 For local testing, open `.build/Minuto.app` directly. If Minuto is running, quit it before reopening the same path to use the new build. Quitting ends any active session.
 
@@ -50,7 +51,17 @@ Each push to `main` runs [CI](../.github/workflows/ci.yml) on the last commit in
 
 Both workflows run **Quality** on Ubuntu and **Test & Build** on macOS 26 in parallel. On `main`, **Check** passes only when both jobs succeed. GitHub keeps the verified ZIP as a workflow artifact for seven days.
 
-For a release, **Quality** generates `release-notes.md` from Git history. **Test & Build** verifies that the commit is on `main` and writes the tag version into the bundled `Info.plist` before signing. Once both jobs pass, **Draft release** verifies both artifact digests and checks that the tag still points to the tested commit. It uses the Markdown as the draft body and attaches only the ZIP. Only that job can write to the repository. Review the draft and its download before publishing. The app currently uses ad hoc signing and skips Apple notarization.
+For a release, **Quality** generates `release-notes.md` from Git history. **Test & Build** verifies that the commit is on `main` and writes the tag version and public update key into the bundled `Info.plist` before signing. It packages the app, then uses Sparkle to sign the ZIP and generate a signed `appcast.xml` update feed. Once both jobs pass, **Draft release** verifies the artifact digests and checks that the tag still points to the tested commit. It uses the Markdown as the draft body and attaches the ZIP and the feed. Only that job can write to the repository. Review the draft and downloads before publishing.
+
+### Configure automatic updates
+
+The local build never starts an updater. Tagged builds use [Sparkle](https://sparkle-project.org/documentation/) with automatic checks and installation off by default. Before the first release with Sparkle, configure the signing key once.
+
+1. Run `sh scripts/build-app.sh` to fetch the pinned tools. Run `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account Minuto` to create the Ed25519 key in Keychain.
+2. Set the GitHub Actions repository variable `SPARKLE_PUBLIC_KEY` to the public key. Store the corresponding private key as the Actions secret `SPARKLE_PRIVATE_KEY`. Use the same tool with `--account Minuto -x` and a private file outside the repository to export it. Keep a secure backup and remove the temporary export.
+3. Keep the same key pair for later releases. The workflow fails if it cannot sign an update for the bundled key. Only the signing step on the release tag receives the secret.
+
+The first version with Sparkle requires a manual installation for people running v0.0.1 or v0.0.2. Published releases serve the feed at `https://github.com/vladikopl01/minuto/releases/latest/download/appcast.xml`. Each feed points to the ZIP for its exact tag. Minuto verifies the feed, app identifier and archive signature before extraction. Sparkle signing is independent of the app’s ad hoc macOS signature. The app still skips Apple notarization.
 
 ### Release notes
 

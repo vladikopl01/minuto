@@ -3,7 +3,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
-set -- -Xswiftc -warnings-as-errors "$@"
+set -- --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors "$@"
 developer_dir=$(xcode-select -p)
 frameworks="$developer_dir/Library/Developer/Frameworks"
 

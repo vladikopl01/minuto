@@ -277,6 +277,23 @@ final class TimerControlTests {
         #expect(SessionSettings.load(from: defaults)[presetsFor: .focus] == [7, 40, 45])
     }
 
+    @Test func updateWaitsForRunningOrPausedTimerAndInstallsOnlyOnce() {
+        let updates = AppUpdates(timer: timer)
+        var installs = 0
+        #expect(!updates.postponeIfBusy { installs += 1 })
+        timer.start()
+        #expect(updates.postponeIfBusy { installs += 1 })
+        timer.pause()
+        updates.installIfIdle()
+        timer.resume()
+        updates.installIfIdle()
+        #expect(installs == 0)
+        timer.stop()
+        updates.installIfIdle()
+        updates.installIfIdle()
+        #expect(installs == 1)
+    }
+
     @Test(arguments: [SessionKind.focus, .rest])
     func savedTimersAreLimitedAndPersistIndependently(kind: SessionKind) {
         let otherTimers = timer.sessions[presetsFor: kind.nextSession]

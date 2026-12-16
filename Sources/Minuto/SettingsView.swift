@@ -6,6 +6,7 @@ struct SettingsView: View {
 
     @Bindable var timer: TimerModel
     let shortcut: TimerShortcut
+    let updates: AppUpdates
     @State private var login = LaunchAtLogin()
 
     var body: some View {
@@ -18,6 +19,9 @@ struct SettingsView: View {
             }
             Tab("Appearance", systemImage: "circle.lefthalf.filled") {
                 appearanceSettings
+            }
+            Tab("Updates", systemImage: "arrow.down.circle") {
+                UpdatesSettings(updates: updates)
             }
         }
         .tabViewStyle(.sidebarAdaptable)

@@ -41,6 +41,9 @@ jobs:
       - name: Run tests
         run: sh scripts/test.sh
 
+      - name: Verify the update feed with a disposable key
+        run: sh scripts/test-updates.sh
+
       - name: Package and verify the Apple silicon app
         run: sh scripts/package-app.sh
 

@@ -10,6 +10,7 @@ private let extensionMinutes = quickAdjustments.filter { $0 > 0 }
 struct TimerPopover: View {
     @Environment(\.openWindow) private var openWindow
     @Bindable var timer: TimerModel
+    let updates: AppUpdates
     @FocusState private var editingDuration: Bool
     @State private var clickMonitor: Any?
     @State private var isVisible = false
@@ -26,6 +27,11 @@ struct TimerPopover: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            if let version = updates.availableVersion, timer.run == nil {
+                Button("Minuto \(version) available…") { updates.updater?.checkForUpdates() }
+                    .buttonStyle(.borderless)
             }
 
             footer
