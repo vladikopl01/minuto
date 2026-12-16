@@ -320,6 +320,26 @@ final class TimerControlTests {
         #expect(reopened.run == rest)
     }
 
+    @Test func legacyTimerDurationSeedsFocusEvenWhenABreakIsSavedFirst() {
+        // v0.0.2 stored a single duration before Focus and Break had separate settings.
+        defaults.set(37, forKey: "lastUsedMinutes")
+        let upgraded = TimerModel(defaults: defaults, store: store)
+        #expect(upgraded.durationInput == "37")
+        upgraded.switchMode()
+        #expect(upgraded.durationInput == "15")
+        upgraded.durationInput = "7"
+        upgraded.start()
+        upgraded.stop()
+
+        let reopened = TimerModel(defaults: defaults, store: store)
+        #expect(reopened.durationInput == "37")
+        #expect(reopened.sessions.breakMinutes == 7)
+        reopened.durationInput = "42"
+        reopened.start()
+        reopened.stop()
+        #expect(TimerModel(defaults: defaults, store: store).durationInput == "42")
+    }
+
     @Test func oldBreakDefaultChangesOnceAndNewFiveMinuteChoicesStick() {
         let data = Data(
             """
