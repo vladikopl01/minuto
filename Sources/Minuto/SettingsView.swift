@@ -113,7 +113,15 @@ private struct SessionSettingsView: View {
         Form {
             SavedTimersSection(kind: .focus, settings: $settings)
             SavedTimersSection(kind: .rest, settings: $settings)
+
+            Section {
+                Toggle("Daily focus goal", isOn: $settings.goalEnabled)
+                if settings.goalEnabled {
+                    MinuteSetting(title: "Daily goal", value: $settings.goalMinutes)
+                }
+            }
         }
+        .toggleStyle(.switch)
     }
 }
 
@@ -181,5 +189,31 @@ private struct SavedTimersSection: View {
         guard let preset else { return }
         settings.addPreset(preset, for: kind)
         newPreset = ""
+    }
+}
+
+private struct MinuteSetting: View {
+    let title: LocalizedStringKey
+    @Binding var value: Int
+
+    var body: some View {
+        LabeledContent(title) {
+            TextField(title, value: validValue, format: .number.grouping(.never))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 68)
+            Text("min").foregroundStyle(.secondary)
+            Stepper(title, value: $value, in: SessionSettings.validMinutes)
+                .labelsHidden()
+        }
+    }
+
+    private var validValue: Binding<Int> {
+        Binding(
+            get: { value },
+            set: { minutes in
+                if SessionSettings.validMinutes.contains(minutes) { value = minutes }
+            })
     }
 }

@@ -19,7 +19,7 @@ struct TimerPopover: View {
             timerSection
 
             VStack(spacing: 8) {
-                SessionStats(records: timer.records)
+                SessionStats(records: timer.records, goal: timer.sessions.dailyGoal)
 
                 if let error = timer.historyError {
                     Text(error)
@@ -304,15 +304,23 @@ private struct CountdownReadout: View {
 
 struct SessionStats: View {
     let records: [SessionRecord]
+    var goal: Int64?
+    @State private var today = Date.now
 
     var body: some View {
-        let totals = SessionTotals(records: records)
+        let totals = SessionTotals(records: records, now: today)
 
         HStack(spacing: 8) {
             stat("Previous", value: records.last { !$0.kind.isBreak }.map { TimerText.clock($0.elapsedSeconds) } ?? "—")
-            stat("Today", value: TimerText.compact(totals.today))
+            stat(
+                goal.map { "Today · \(min(totals.today, $0) * 100 / $0)%" } ?? "Today",
+                value: TimerText.compact(totals.today)
+            )
+            .help(goal.map { "Daily focus goal: \(TimerText.compact($0))" } ?? "Time focused today")
             stat("All time", value: TimerText.compact(totals.allTime))
         }
+        .onAppear { today = .now }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
     }
 
     private func stat(_ label: String, value: String) -> some View {

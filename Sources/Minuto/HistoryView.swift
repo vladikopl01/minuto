@@ -35,7 +35,7 @@ struct HistoryView: View {
                 if week.sessionCount == 0 {
                     ContentUnavailableView("No sessions this week", systemImage: "calendar")
                 } else {
-                    WeekDetails(week: week)
+                    WeekDetails(week: week, goal: timer.sessions.dailyGoal)
                         .id(first.date)
                 }
             }
@@ -67,6 +67,7 @@ struct HistoryView: View {
 
 private struct WeekDetails: View {
     let week: SessionWeek
+    let goal: Int64?
     @State private var selection: Date?
 
     var body: some View {
@@ -79,8 +80,12 @@ private struct WeekDetails: View {
             Text("^[\(week.sessionCount) session](inflect: true)")
                 .foregroundStyle(.secondary)
             Spacer()
+            if week.breakSeconds > 0 {
+                Label("\(TimerText.compact(week.breakSeconds)) on breaks", systemImage: "cup.and.saucer")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Breaks: \(duration(week.breakSeconds))")
+            }
         }
-        .accessibilityElement(children: .combine)
 
         HStack(spacing: 4) {
             ForEach(week.days, id: \.date) { day in
@@ -93,10 +98,17 @@ private struct WeekDetails: View {
                 Text(selected.date, format: .dateTime.weekday(.wide).month(.wide).day())
                     .font(.headline)
                 Spacer()
-                Text(duration(selected.seconds))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                if let goal {
+                    Text("\(duration(selected.seconds)) of \(TimerText.compact(goal))")
+                } else {
+                    Text(duration(selected.seconds))
+                }
+                if selected.breakSeconds > 0 {
+                    Label(duration(selected.breakSeconds), systemImage: "cup.and.saucer")
+                        .accessibilityLabel("Breaks: \(duration(selected.breakSeconds))")
+                }
             }
+            .monospacedDigit()
             .padding(.top, 4)
 
             SessionList(sessions: selected.sessions)

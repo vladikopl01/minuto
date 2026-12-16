@@ -294,6 +294,13 @@ final class TimerControlTests {
         #expect(cleared[presetsFor: kind.nextSession] == otherTimers)
     }
 
+    @Test func dailyGoalPersists() {
+        #expect(timer.sessions.dailyGoal == nil)
+        timer.sessions.goalMinutes = 90
+        timer.sessions.goalEnabled = true
+        #expect(SessionSettings.load(from: defaults).dailyGoal == 5_400)
+    }
+
     @Test(arguments: [true, false])
     func extendingPreservesElapsedTimeAndClock(pausesDuringSleep: Bool) throws {
         timer.pausesDuringSleep = pausesDuringSleep
