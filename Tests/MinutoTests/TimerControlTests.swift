@@ -128,6 +128,40 @@ final class TimerControlTests {
         #expect(try size() == focus)
     }
 
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func modeIconsStayAnchoredWhenSelectionMoves(direction: LayoutDirection) throws {
+        for kind in [SessionKind.focus, .rest] {
+            for minutes in timer.sessions[presetsFor: kind] { timer.sessions.removePreset(minutes, for: kind) }
+        }
+
+        func iconBounds() throws -> [Range<Int>] {
+            let renderer = ImageRenderer(
+                content: SessionControls(timer: timer)
+                    .environment(\.layoutDirection, direction)
+                    .environment(\.colorScheme, .dark)
+            )
+            renderer.proposedSize = ProposedViewSize(width: 276, height: 0)
+            renderer.scale = 2
+            let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            // In dark mode only the symbols and title are more opaque than the highlight.
+            let ink = (0..<image.pixelsWide).split { x in
+                (0..<image.pixelsHigh).allSatisfy { y in
+                    (image.colorAt(x: x, y: y)?.alphaComponent ?? 0) < 0.4
+                }
+            }
+            return try [#require(ink.first), #require(ink.last)]
+        }
+
+        let focus = try iconBounds()
+        timer.switchMode()
+        let rest = try iconBounds()
+        for (before, after) in zip(focus, rest) {
+            // Allow one physical pixel for antialiasing when the symbol tint changes.
+            #expect(abs(before.lowerBound - after.lowerBound) <= 1)
+            #expect(abs(before.upperBound - after.upperBound) <= 1)
+        }
+    }
+
     @Test(arguments: [[7, 23, 45], [15, 30, 60], [20, 90], [5]])
     func eachModeRendersItsOwnSavedTimersInTheSamePlace(minutes: [Int]) throws {
         func savedTimers() throws -> (positions: [Range<Int>], coverage: [CGFloat]) {

@@ -1,8 +1,11 @@
 import SwiftUI
 
+extension SessionKind {
+    var systemImage: String { isBreak ? "cup.and.saucer" : "target" }
+}
+
 struct SessionControls: View {
     static let height: CGFloat = 29
-    private let activeWidth: CGFloat = 76
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -10,7 +13,6 @@ struct SessionControls: View {
     let timer: TimerModel
 
     private var isBreak: Bool { timer.selectedKind.isBreak }
-    private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.15) }
 
     var body: some View {
         HStack(spacing: 9) {
@@ -28,40 +30,40 @@ struct SessionControls: View {
     }
 
     private var modeSwitch: some View {
-        HStack(spacing: 2) {
-            modeButton("Focus", icon: "target", selected: !isBreak)
-            modeButton("Break", icon: "cup.and.saucer", selected: isBreak)
+        let position: CGFloat = isBreak ? 1 : -1
+
+        return HStack(spacing: 0) {
+            modeButton(.focus)
+            ModeTitle(position: position)
+            modeButton(.rest)
         }
-        .background(alignment: isBreak ? .trailing : .leading) {
+        .background {
             RoundedRectangle(cornerRadius: 8)
                 .fill(.white.opacity(colorScheme == .dark ? 0.13 : 1))
                 .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
-                .frame(width: activeWidth)
+                .frame(width: 76)
+                .offset(x: position * 18)
         }
         .padding(2)
         .background(Color.primary.opacity(0.07), in: .rect(cornerRadius: 10))
-        .animation(animation, value: isBreak)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: isBreak)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Session type")
     }
 
-    private func modeButton(_ title: LocalizedStringKey, icon: String, selected: Bool) -> some View {
-        Button {
+    private func modeButton(_ kind: SessionKind) -> some View {
+        let selected = timer.selectedKind == kind
+        return Button {
             if !selected { timer.switchMode() }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .foregroundStyle(selected ? Color.accentColor.mix(with: .primary, by: 0.22) : .secondary)
-                if selected {
-                    Text(title).font(.callout.weight(.semibold))
-                }
-            }
-            .frame(width: selected ? activeWidth : 34, height: 25)
-            .contentShape(.rect)
+            Image(systemName: kind.systemImage)
+                .foregroundStyle(selected ? Color.accentColor.mix(with: .primary, by: 0.22) : .secondary)
+                .frame(width: 34, height: 25)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
+        .help(kind.title)
+        .accessibilityLabel(kind.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -85,12 +87,32 @@ struct SessionControls: View {
                         shape.strokeBorder(contrast == .increased ? Color.primary : Color.accentColor.opacity(0.3))
                     }
                 }
-                .animation(animation, value: selected)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
         .help("Set to \(minutes) minutes")
         .accessibilityLabel("Set to \(minutes) minutes")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private nonisolated struct ModeTitle: View, Animatable {
+    // Change the word at zero opacity, even when the user reverses mid-slide.
+    var position: CGFloat
+
+    var animatableData: CGFloat {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        Text(position > 0 ? "Break" : "Focus")
+            .font(.callout.weight(.semibold))
+            .lineLimit(1)
+            .frame(width: 44)
+            .opacity(abs(position))
+            .offset(x: position * 8)
+            .accessibilityHidden(true)
     }
 }
