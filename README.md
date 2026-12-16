@@ -16,8 +16,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/duration.png" width="352" alt="Minuto in light mode, ready to start a 30-minute timer with quick adjustments of 5, 10, or 30 minutes">
-  <img src="docs/images/countdown.png" width="352" alt="Minuto in dark mode with 22:12 remaining in the menu bar, Pause and Stop controls, and session totals">
+  <img src="docs/images/duration.png" width="352" alt="Minuto in light mode with a 30-minute Focus timer selected, saved timers, and a switch to Break">
+  <img src="docs/images/countdown.png" width="352" alt="Minuto in dark mode with 12:12 left on a break, controls to extend, pause, or stop it, and 58% of the daily focus goal reached">
 </p>
 
 ## Resource usage
@@ -26,18 +26,20 @@ Closing the popover stops its once-a-second refresh. In the menu bar, **Default*
 
 | Timer state | Average CPU (one core) | Average memory |
 | --- | ---: | ---: |
-| Idle after use | 0.01% | 23.8 MiB |
-| Running · Default format | 0.04% | 23.6 MiB |
-| Running · Clock format | 0.81% | 27.0 MiB |
+| Idle after use | 0.01% | 26.3 MiB |
+| Running · Default format | 0.08% | 26.7 MiB |
+| Running · Clock format | 0.82% | 29.1 MiB |
 
-We measured each state for two minutes on an M2 MacBook Air with the popover closed.
+Each row shows one two-minute measurement of the v0.0.3 test build on an M2 MacBook Air with the popover closed.
 
 <details>
-<summary>How we measured Minuto v0.0.1</summary>
+<summary>How we measured Minuto</summary>
 
-We used a release build from [v0.0.1](https://github.com/vladikopl01/minuto/tree/v0.0.1) on an 8 GB MacBook Air running macOS 26.7.3. With the Mac awake and unlocked, a test driver using separate session history started a 30-minute timer, closed the popover, switched from Default to Clock, then stopped the timer.
+We built [d392f40](https://github.com/vladikopl01/minuto/commit/d392f4040938287ba0c4b0e68fc24dd820e57d2a) in release mode and ran it on an 8 GB MacBook Air with macOS 26.7.3. Sparkle was loaded with automatic checks and downloads off.
 
-A separate process sampled Minuto’s physical memory footprint once a second. CPU usage is the app’s user and system CPU time divided by elapsed time.
+With the Mac awake and unlocked, a test driver using separate history started a 30-minute Focus timer and closed the popover. It sampled Default and Clock before the final minute, then stopped the timer to measure idle usage.
+
+A separate process sampled Minuto’s physical memory footprint once a second. CPU usage is the app’s user and system CPU time divided by elapsed time. The figures include the test driver and exclude other processes such as WindowServer.
 
 </details>
 
@@ -61,10 +63,10 @@ Only continue if you trust the source and are sure the download hasn’t been al
 - **Focus and breaks** — Switch between **Focus** and **Break**. Each mode remembers its last duration and waits for you to start it.
 - **Saved timers** — Save up to three durations per mode in **Settings → Sessions**. Break starts at 15 minutes, with 5m, 15m, and 30m presets.
 - **Quick access** — Launch Minuto at login and set a global shortcut to start, pause, or resume from any app. Both are optional.
-- **Timer notifications** — Choose **Repeat** in the alert to start a timer of the same length, including any extra minutes.
+- **Timer notifications** — When Focus ends, choose **Start Break** or **Repeat**. Repeat includes any extra minutes. When a break ends, choose **Start Focus**.
 - **Automatic pausing** — By default, the timer pauses when your Mac sleeps or locks and resumes once it’s awake and unlocked.
 - **Local history** — See the type, status, and duration of each session. Even partial focus sessions count toward your daily goal. Breaks appear separately.
-- **Optional updates** — Release builds with a signed update feed can check for updates and install them after your timer ends. Manage this in **Settings → Updates**.
+- **Optional updates** — Turn on automatic updates in **Settings → Updates**. They install when you quit. If you request an update while a timer is running or paused, Minuto waits until the session ends before restarting.
 
 ## Build from source
 
