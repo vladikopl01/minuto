@@ -128,6 +128,69 @@ final class TimerControlTests {
         #expect(try size() == focus)
     }
 
+    @Test(arguments: [ColorScheme.light, .dark])
+    func presetsAndSymbolsUseTheSystemAccentForFocusAndOrangeForBreak(scheme: ColorScheme) throws {
+        for kind in [SessionKind.focus, .rest] {
+            if timer.selectedKind != kind { timer.switchMode() }
+            let renderer = ImageRenderer(
+                content: SessionControls(timer: timer)
+                    .environment(\.colorScheme, scheme)
+                    // A distinct accent catches a hard-coded blue even on a Mac with the default accent.
+                    .accentColor(.green)
+            )
+            renderer.proposedSize = ProposedViewSize(width: 276, height: 0)
+            let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            let expected = try #require((kind.isBreak ? NSColor(.breakAccent) : .systemGreen).usingColorSpace(.sRGB))
+            // Both defaults select the middle preset, opposite the mode symbol.
+            let middle = image.pixelsWide / 2
+            for half in [0..<middle, middle..<image.pixelsWide] {
+                let hasModeColor = half.contains { x in
+                    guard let color = image.colorAt(x: x, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB) else {
+                        return false
+                    }
+                    // The preset is translucent and the symbol blends with the light or dark foreground.
+                    return color.saturationComponent > 0.4 && abs(color.hueComponent - expected.hueComponent) < 0.04
+                }
+                #expect(hasModeColor, "Missing \(kind.title) color in columns \(half)")
+            }
+        }
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark], [ColorSchemeContrast.standard, .increased])
+    func breakActionMatchesTheOrangeAccentDespitePanelTint(scheme: ColorScheme, contrast: ColorSchemeContrast) throws {
+        // A solid label gives us a foreground sample independent of font antialiasing.
+        let button = Button(action: {}) {
+            Rectangle().frame(width: 8, height: 8).frame(width: 100)
+        }
+        .buttonStyle(BreakActionStyle())
+        .tint(.yellow)
+        .environment(\.colorScheme, scheme)
+        // SwiftUI exposes colorSchemeContrast as read-only. Override its backing value only in this render test.
+        .environment(\._colorSchemeContrast, contrast)
+        let renderer = ImageRenderer(content: button)
+        renderer.colorMode = .nonLinear
+        let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+
+        func luminance(at x: Int, expectedRGB: [Int]) throws -> Float {
+            let pixel = try #require(image.colorAt(x: x, y: image.pixelsHigh / 2))
+            #expect(pixel.alphaComponent == 1)
+            // colorAt returns the sRGB samples tagged as calibrated RGB.
+            let channels = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
+            #expect(channels.map { Int(($0 * 255).rounded()) } == expectedRGB)
+            let color = Color(.sRGB, red: pixel.redComponent, green: pixel.greenComponent, blue: pixel.blueComponent)
+                .resolve(in: EnvironmentValues())
+            return 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        }
+
+        let increased = scheme == .dark ? [183, 93, 17] : [189, 86, 0]
+        let fill = try luminance(
+            at: image.pixelsWide / 4, expectedRGB: contrast == .increased ? increased : [247, 130, 27])
+        let label = try luminance(at: image.pixelsWide / 2, expectedRGB: [255, 255, 255])
+        if contrast == .increased {
+            #expect((max(fill, label) + 0.05) / (min(fill, label) + 0.05) >= 4.5)
+        }
+    }
+
     @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
     func modeIconsStayAnchoredWhenSelectionMoves(direction: LayoutDirection) throws {
         for kind in [SessionKind.focus, .rest] {

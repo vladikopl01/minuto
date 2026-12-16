@@ -76,11 +76,8 @@ struct TimerPopover: View {
             Label {
                 Text(run.deadline == nil ? "\(run.kind.title) paused" : run.kind.title)
             } icon: {
-                if run.deadline == nil {
-                    Image(systemName: "pause.fill")
-                } else {
-                    Image(systemName: run.kind.isBreak ? "cup.and.saucer" : "target")
-                }
+                Image(systemName: run.deadline == nil ? "pause.fill" : run.kind.systemImage)
+                    .foregroundStyle(run.kind.isBreak ? run.kind.symbolTint : .secondary)
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.secondary)
@@ -131,6 +128,7 @@ struct TimerPopover: View {
         return VStack(spacing: 0) {
             TextField("Minutes", text: $timer.durationInput, prompt: Text("–"))
                 .font(timerDigits)
+                .tint(timer.selectedKind.controlTint)
                 .multilineTextAlignment(.center)
                 .textFieldStyle(.plain)
                 .focused($editingDuration)
@@ -146,7 +144,7 @@ struct TimerPopover: View {
         .frame(width: 148, height: readoutHeight)
         .background(.fill.quaternary, in: shape)
         .overlay {
-            shape.strokeBorder(editingDuration ? Color.accentColor : Color.primary.opacity(0.10))
+            shape.strokeBorder(editingDuration ? timer.selectedKind.controlTint : Color.primary.opacity(0.10))
                 .allowsHitTesting(false)
         }
         .onChange(of: editingDuration) { _, editing in
@@ -197,12 +195,10 @@ struct TimerPopover: View {
         HStack(spacing: 8) {
             if let run = timer.run {
                 let paused = run.deadline == nil
-
-                Button(action: timer.toggleTimer) {
-                    Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                }
-                .buttonStyle(.borderedProminent)
+                primaryButton(
+                    paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill",
+                    kind: run.kind, action: timer.toggleTimer
+                )
 
                 Button {
                     timer.stop()
@@ -212,17 +208,31 @@ struct TimerPopover: View {
                 }
                 .buttonStyle(.bordered)
             } else {
-                Button(action: start) {
-                    Label("Start \(timer.selectedKind.title)", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                }
-                .buttonStyle(.borderedProminent)
+                primaryButton(
+                    "Start \(timer.selectedKind.title)", systemImage: "play.fill", kind: timer.selectedKind,
+                    action: start
+                )
                 .disabled(timer.inputMinutes == nil)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .controlSize(.large)
         .buttonBorderShape(.roundedRectangle(radius: 10))
+    }
+
+    @ViewBuilder
+    private func primaryButton(
+        _ title: LocalizedStringKey, systemImage: String, kind: SessionKind, action: @escaping () -> Void
+    ) -> some View {
+        let button = Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .frame(maxWidth: .infinity, minHeight: 24)
+        }
+        if kind.isBreak {
+            button.buttonStyle(BreakActionStyle())
+        } else {
+            button.buttonStyle(.borderedProminent)
+        }
     }
 
     private var footer: some View {
@@ -271,6 +281,25 @@ struct TimerPopover: View {
         guard timer.inputMinutes != nil else { return }
         editingDuration = false
         timer.start()
+    }
+}
+
+// In the menu bar panel, a prominent button's orange tint can render as bright yellow.
+struct BreakActionStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill = Color.breakActionFill(for: scheme, contrast: contrast)
+        let pressed = fill.mix(with: .black, by: 0.12)
+        return configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .frame(minHeight: 36)
+            .background(configuration.isPressed ? pressed : fill, in: .rect(cornerRadius: 6))
+            .contentShape(.rect(cornerRadius: 6))
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 

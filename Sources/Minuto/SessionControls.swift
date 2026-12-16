@@ -1,6 +1,9 @@
 import SwiftUI
 
 extension SessionKind {
+    var tint: Color { isBreak ? .breakAccent : .accentColor }
+    var symbolTint: Color { tint.mix(with: .primary, by: 0.22) }
+    var controlTint: Color { isBreak ? symbolTint : tint }
     var systemImage: String { isBreak ? "cup.and.saucer" : "target" }
 }
 
@@ -57,7 +60,7 @@ struct SessionControls: View {
             if !selected { timer.switchMode() }
         } label: {
             Image(systemName: kind.systemImage)
-                .foregroundStyle(selected ? Color.accentColor.mix(with: .primary, by: 0.22) : .secondary)
+                .foregroundStyle(selected ? kind.symbolTint : .secondary)
                 .frame(width: 34, height: 25)
                 .contentShape(.rect)
         }
@@ -69,6 +72,7 @@ struct SessionControls: View {
 
     private func presetButton(minutes: Int) -> some View {
         let selected = timer.inputMinutes == minutes
+        let tint = timer.selectedKind.tint
         let shape = Capsule(style: .circular)
         return Button {
             timer.durationInput = String(minutes)
@@ -81,10 +85,10 @@ struct SessionControls: View {
                 .padding(.horizontal, 4)
                 .frame(minWidth: 0, maxWidth: .infinity)
                 .frame(height: 27)
-                .background(selected ? Color.accentColor.opacity(0.19) : Color.primary.opacity(0.06), in: shape)
+                .background(selected ? tint.opacity(0.19) : Color.primary.opacity(0.06), in: shape)
                 .overlay {
                     if selected {
-                        shape.strokeBorder(contrast == .increased ? Color.primary : Color.accentColor.opacity(0.3))
+                        shape.strokeBorder(contrast == .increased ? Color.primary : tint.opacity(0.3))
                     }
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
