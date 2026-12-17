@@ -43,7 +43,8 @@ final class TimerModel {
     }
     private(set) var run: TimerRun?
     private(set) var menuTime: String?
-    private(set) var didComplete = false
+    private var lastCompletion: SessionRecord?
+    var didComplete: Bool { repeatableSession != nil }
     private(set) var completionCount = 0
     private(set) var records: [SessionRecord] = []
     private(set) var historyError: String?
@@ -131,9 +132,23 @@ final class TimerModel {
     }
 
     func restart(from notificationID: String) {
-        guard let record = completedSession(for: notificationID), !record.kind.isBreak,
-            (1...Int64(Self.maximumMinutes * 60)).contains(record.scheduledSeconds)
-        else { return }
+        guard let record = completedSession(for: notificationID), !record.kind.isBreak else { return }
+        repeatSession(record)
+    }
+
+    var repeatableSession: SessionRecord? {
+        // Editing the completed session hides Repeat. Undo can bring it back.
+        guard let lastCompletion, lastCompletion == records.last else { return nil }
+        return lastCompletion
+    }
+
+    func repeatLastSession() {
+        guard let record = repeatableSession else { return }
+        repeatSession(record)
+    }
+
+    private func repeatSession(_ record: SessionRecord) {
+        guard (1...Int64(Self.maximumMinutes * 60)).contains(record.scheduledSeconds) else { return }
         selectSession(record.kind)
         begin(record.kind, duration: .seconds(record.scheduledSeconds), at: .init())
     }
@@ -153,7 +168,7 @@ final class TimerModel {
 
     private func begin(_ kind: SessionKind, duration: Duration, at now: ClockReading) {
         if notificationsEnabled, let previous = records.last { notifications.clear(previous) }
-        didComplete = false
+        lastCompletion = nil
         pauseReasons.remove(.manual)
         run = TimerRun(duration: duration, pausesDuringSleep: pausesDuringSleep, at: now, kind: kind)
         applyPauseState(at: now)
@@ -297,7 +312,7 @@ final class TimerModel {
         records.append(record)
 
         self.run = nil
-        didComplete = completed
+        lastCompletion = completed ? record : nil
         if completed { selectSession(run.kind.nextSession) }
         updateCountdown()
         saveHistory()

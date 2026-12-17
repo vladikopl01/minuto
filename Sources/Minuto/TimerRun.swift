@@ -1,3 +1,5 @@
+import Foundation
+
 struct ClockReading: Sendable {
     var awake: SuspendingClock.Instant = .now
     var continuous: ContinuousClock.Instant = .now
@@ -64,6 +66,11 @@ struct TimerRun: Equatable, Sendable {
 
     func elapsed(at now: ClockReading = .init()) -> Duration {
         duration - remaining(at: now)
+    }
+
+    func estimatedEnd(at now: ClockReading, date: Date) -> Date? {
+        guard let deadline else { return nil }
+        return date.addingTimeInterval(deadline.remaining(at: now) / .seconds(1))
     }
 
     mutating func extend(by extra: Duration) {

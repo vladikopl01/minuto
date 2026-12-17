@@ -214,6 +214,19 @@ struct TimerPopover: View {
                 )
                 .disabled(timer.inputMinutes == nil)
                 .keyboardShortcut(.defaultAction)
+
+                if let previous = timer.repeatableSession {
+                    Button {
+                        editingDuration = false
+                        timer.repeatLastSession()
+                    } label: {
+                        Label("Repeat", systemImage: "arrow.clockwise")
+                            .frame(minHeight: 24)
+                    }
+                    .buttonStyle(.bordered)
+                    .help("Repeat \(previous.kind.title) for \(TimerText.compact(previous.scheduledSeconds))")
+                    .accessibilityValue("\(previous.kind.title), \(TimerText.compact(previous.scheduledSeconds))")
+                }
             }
         }
         .controlSize(.large)
@@ -317,6 +330,7 @@ private struct CountdownReadout: View {
 
     private var readout: some View {
         let now = ClockReading()
+        let date = Date.now
         let remaining = TimerText.clock(TimerText.roundedUpSeconds(run.remaining(at: now)))
         let elapsed = TimerText.clock(run.elapsed(at: now).components.seconds)
 
@@ -328,9 +342,21 @@ private struct CountdownReadout: View {
                 .accessibilityLabel("Time remaining")
                 .accessibilityValue(remaining)
 
-            Text("\(elapsed) elapsed")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                Text("\(elapsed) elapsed")
+                if let end = run.estimatedEnd(at: now, date: date) {
+                    Text("·").accessibilityHidden(true)
+                    if Calendar.current.isDate(end, inSameDayAs: date) {
+                        Text("Ends at \(end, format: .dateTime.hour().minute())")
+                    } else {
+                        Text("Ends \(end, format: .dateTime.month().day().hour().minute())")
+                    }
+                }
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
         .frame(height: readoutHeight)

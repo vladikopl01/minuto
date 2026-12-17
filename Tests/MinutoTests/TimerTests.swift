@@ -59,6 +59,24 @@ func pausingPreservesMenuBarSizeAndTint(scale: CGFloat) throws {
     #expect(TimerText.roundedUpSeconds(.milliseconds(54_100)) == 55)
 }
 
+@Test func finishTimeTracksExtensionsPausesAndChangesToTheWallClock() {
+    let start = ClockReading()
+    let date = Date(timeIntervalSince1970: 86_390)
+    var run = TimerRun(duration: .seconds(60), pausesDuringSleep: true, at: start)
+    let later = ClockReading(awake: start.awake.advanced(by: .milliseconds(1_500)))
+    #expect(run.estimatedEnd(at: later, date: date.addingTimeInterval(1.5)) == date.addingTimeInterval(60))
+
+    run.extend(by: .seconds(300))
+    #expect(run.estimatedEnd(at: later, date: date.addingTimeInterval(1.5)) == date.addingTimeInterval(360))
+    run.pause(at: later)
+    let resumed = ClockReading(awake: later.awake.advanced(by: .seconds(90)))
+    let resumedAt = date.addingTimeInterval(91.5)
+    #expect(run.estimatedEnd(at: resumed, date: resumedAt) == nil)
+    run.resume(pausesDuringSleep: false, at: resumed)
+    #expect(run.estimatedEnd(at: resumed, date: resumedAt) == date.addingTimeInterval(450))
+    #expect(run.estimatedEnd(at: resumed, date: resumedAt.addingTimeInterval(60)) == date.addingTimeInterval(510))
+}
+
 @Test func sleepPreferenceControlsWhichTimeCounts() {
     let start = ClockReading()
     let wake = ClockReading(awake: start.awake, continuous: start.continuous.advanced(by: .seconds(90)))

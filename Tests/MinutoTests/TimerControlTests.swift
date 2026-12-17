@@ -511,6 +511,29 @@ final class TimerControlTests {
         #expect(timer.run == extended)
     }
 
+    @Test(arguments: [SessionKind.focus, .rest])
+    func repeatUsesTheFinishedModeAndExtendedDurationOnlyOnce(kind: SessionKind) throws {
+        if kind == .rest { timer.switchMode() }
+        let start = ClockReading()
+        timer.durationInput = "1"
+        timer.start(at: start)
+        timer.extend(by: 5, at: start)
+        timer.extend(by: 5, at: ClockReading(awake: start.awake.advanced(by: .seconds(360))))
+        #expect(timer.selectedKind == kind.nextSession)
+        #expect(timer.repeatableSession?.kind == kind)
+        timer.repeatLastSession()
+        let repeated = try #require(timer.run)
+        #expect(repeated.kind == kind)
+        #expect(repeated.duration == .seconds(360))
+        #expect(timer.sessions.minutes(for: kind) == 1)
+        #expect(timer.repeatableSession == nil)
+        timer.repeatLastSession()
+        #expect(timer.run == repeated)
+        timer.stop()
+        timer.repeatLastSession()
+        #expect(timer.run == nil)
+    }
+
     @Test func restartRepeatsTheCompletedSessionAcrossLaunchesAndIgnoresStaleAlerts() throws {
         let start = ClockReading()
         timer.start(at: start)
