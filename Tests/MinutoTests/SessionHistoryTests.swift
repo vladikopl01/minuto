@@ -30,8 +30,19 @@ struct SessionHistoryTests {
         #expect(TimerText.goalProgress(focused: day.seconds, goal: 1_800) == "78%")
         #expect(week.sessionCount == 5)
         let totals = SessionTotals(records: records, now: now, calendar: calendar)
+        #expect(totals.previous == 60)
         #expect(totals.today == 1_410)
         #expect(totals.allTime == 1_410)
+
+        let breaks = SessionTotals(records: records, kind: .rest, now: now, calendar: calendar)
+        #expect(breaks.previous == 720)
+        #expect(breaks.today == 1_020)
+        #expect(breaks.allTime == 1_020)
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: now))
+        let nextDay = SessionTotals(records: records, kind: .rest, now: tomorrow, calendar: calendar)
+        #expect(nextDay.today == 0)
+        #expect(nextDay.allTime == 1_020)
+        #expect(SessionTotals(records: [legacy], kind: .rest).previous == nil)
     }
 
     @Test func goalCompletionOnlyReachesOneHundredPercentWhenMet() {

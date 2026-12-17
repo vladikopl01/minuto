@@ -20,7 +20,8 @@ struct TimerPopover: View {
             timerSection
 
             VStack(spacing: 8) {
-                SessionStats(records: timer.records, goal: timer.sessions.dailyGoal)
+                SessionStats(
+                    records: timer.records, kind: timer.run?.kind ?? timer.selectedKind, goal: timer.sessions.dailyGoal)
 
                 if let error = timer.historyError {
                     Text(error)
@@ -365,19 +366,23 @@ private struct CountdownReadout: View {
 
 struct SessionStats: View {
     let records: [SessionRecord]
+    var kind: SessionKind = .focus
     var goal: Int64?
     @State private var today = Date.now
 
     var body: some View {
-        let totals = SessionTotals(records: records, now: today)
+        let totals = SessionTotals(records: records, kind: kind, now: today)
+        let focusGoal = kind.isBreak ? nil : goal
 
         HStack(spacing: 8) {
-            stat("Previous", value: records.last { !$0.kind.isBreak }.map { TimerText.clock($0.elapsedSeconds) } ?? "—")
+            stat("Previous", value: totals.previous.map(TimerText.clock) ?? "—")
             stat(
-                goal.map { "Today · \(TimerText.goalProgress(focused: totals.today, goal: $0))" } ?? "Today",
+                focusGoal.map { "Today · \(TimerText.goalProgress(focused: totals.today, goal: $0))" } ?? "Today",
                 value: TimerText.compact(totals.today)
             )
-            .help(goal.map { "Daily focus goal: \(TimerText.compact($0))" } ?? "Time focused today")
+            .help(
+                focusGoal.map { "Daily focus goal: \(TimerText.compact($0))" }
+                    ?? (kind.isBreak ? "Time on breaks today" : "Time focused today"))
             stat("All time", value: TimerText.compact(totals.allTime))
         }
         .onAppear { today = .now }

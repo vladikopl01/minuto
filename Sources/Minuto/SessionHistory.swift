@@ -51,20 +51,24 @@ struct SessionRecord: Codable, Equatable {
 }
 
 struct SessionTotals {
+    let previous: Int64?
     let today: Int64
     let allTime: Int64
 
-    init(records: [SessionRecord], now: Date = .now, calendar: Calendar = .current) {
+    init(records: [SessionRecord], kind: SessionKind = .focus, now: Date = .now, calendar: Calendar = .current) {
+        var previous: Int64?
         var today: Int64 = 0
         var allTime: Int64 = 0
 
-        for record in records {
-            allTime += record.focusSeconds
+        for record in records where record.kind == kind {
+            previous = record.elapsedSeconds
+            allTime += record.elapsedSeconds
             if calendar.isDate(record.endedAt, inSameDayAs: now) {
-                today += record.focusSeconds
+                today += record.elapsedSeconds
             }
         }
 
+        self.previous = previous
         self.today = today
         self.allTime = allTime
     }
