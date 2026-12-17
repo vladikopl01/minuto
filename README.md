@@ -17,7 +17,7 @@
 
 <p align="center">
   <img src="docs/images/duration.png" width="352" alt="Minuto in light mode with a 30-minute Focus timer selected, saved timers, and a switch to Break">
-  <img src="docs/images/countdown.png" width="352" alt="Minuto in dark mode with 12:12 left on a break, controls to extend, pause, or stop it, and 58% of the daily focus goal reached">
+  <img src="docs/images/countdown.png" width="352" alt="A running break with 12:12 left, its estimated finish time, and separate break totals">
 </p>
 
 ## Resource usage
@@ -59,13 +59,13 @@ Only continue if you trust the source and are sure the download hasn’t been al
 
 ## Features
 
-- **Menu bar timer** — Choose a preset or enter minutes. Start, pause, or stop the countdown and add 5, 10, or 30 minutes while it runs.
-- **Focus and breaks** — Switch between **Focus** and **Break**. Each mode remembers its last duration and waits for you to start it.
+- **Menu bar timer** — See when the timer will end. Pause, resume, stop, or add 5, 10, or 30 minutes.
+- **Focus and breaks** — Each mode remembers its last duration and shows its own totals. When a session ends, start the next one or repeat the full duration, including extra minutes.
 - **Saved timers** — Save up to three durations per mode in **Settings → Sessions**. Break starts at 15 minutes, with 5m, 15m, and 30m presets.
 - **Quick access** — Launch Minuto at login and set a global shortcut to start, pause, or resume from any app. Both are optional.
-- **Timer notifications** — When Focus ends, choose **Start Break** or **Repeat**. Repeat includes any extra minutes. When a break ends, choose **Start Focus**.
+- **Notifications and sounds** — In **Settings → Timer**, preview a Minuto tone, pick a Mac alert or the default notification sound, or choose your own audio file. Banners and sounds can be turned off separately.
 - **Automatic pausing** — By default, the timer pauses when your Mac sleeps or locks and resumes once it’s awake and unlocked.
-- **Local history** — See the type, status, and duration of each session. Even partial focus sessions count toward your daily goal. Breaks appear separately.
+- **Local history** — Click **•••** beside a session or right-click it to change its mode or delete it. Press ⌘Z to undo while History is open. Only Focus time counts toward the daily goal, including partial sessions.
 - **Optional updates** — Turn on automatic updates in **Settings → Updates**. They install when you quit. If you request an update while a timer is running or paused, Minuto waits until the session ends before restarting.
 
 ## Build from source
