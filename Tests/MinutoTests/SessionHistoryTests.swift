@@ -118,7 +118,8 @@ struct SessionHistoryTests {
         #expect(week.previous == nil)
         #expect(week.next == nextMonday)
         let day = try #require(week.days.first { $0.date == newYear })
-        #expect(day.sessions == [later, early])
+        #expect(day.sessions.map(\.record) == [later, early])
+        #expect(day.sessions.map(\.index) == [2, 1])
         #expect(day.seconds == SessionTotals(records: records, now: newYear, calendar: calendar).today)
     }
 
@@ -134,7 +135,23 @@ struct SessionHistoryTests {
         let week = try #require(SessionWeek(containing: monday, records: records, now: monday, calendar: calendar))
         #expect(week.days.first?.date == sunday)
         #expect(week.days.map(\.seconds) == [60, 30, 0, 0, 0, 0, 0])
+        #expect(week.days.filter(\.isToday).map(\.date) == [monday])
         #expect(week.next == nil)
+    }
+
+    @Test func todayMovesAtLocalMidnightEvenWithoutANewSession() throws {
+        let start = try Date("2026-12-17T00:00:00+01:00", strategy: .iso8601)
+        let previous = start.addingTimeInterval(-1)
+        let nextWeek = try #require(calendar.date(byAdding: .weekOfYear, value: 1, to: start))
+        let records = [SessionRecord(endedAt: previous, scheduledSeconds: 120, elapsedSeconds: 120)]
+        func markedDays(at now: Date) throws -> [Date] {
+            let week = try #require(SessionWeek(containing: previous, records: records, now: now, calendar: calendar))
+            return week.days.filter(\.isToday).map(\.date)
+        }
+
+        #expect(try markedDays(at: previous) == [calendar.startOfDay(for: previous)])
+        #expect(try markedDays(at: start) == [start])
+        #expect(try markedDays(at: nextWeek).isEmpty)
     }
 
     @Test func navigationCrossesEmptyWeeksAndStopsAtTheFirstRecordedWeek() throws {

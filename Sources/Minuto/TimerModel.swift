@@ -6,6 +6,7 @@ import UserNotifications
 @Observable
 final class TimerModel {
     enum PauseReason { case manual, sleep, lock }
+    enum HistoryAction { case changeType, delete }
 
     private enum Key {
         static let duration = "lastUsedMinutes"
@@ -48,6 +49,8 @@ final class TimerModel {
     private(set) var completionCount = 0
     private(set) var records: [SessionRecord] = []
     private(set) var historyError: String?
+    private var historyEdits: [(entry: SessionWeek.Entry, action: HistoryAction)] = []
+    var canUndoHistoryEdit: Bool { !historyEdits.isEmpty }
     var pausesDuringSleep: Bool {
         didSet {
             guard oldValue != pausesDuringSleep else { return }
@@ -153,8 +156,11 @@ final class TimerModel {
         begin(record.kind, duration: .seconds(record.scheduledSeconds), at: .init())
     }
 
-    func continueCycle(from notificationID: String) {
-        guard let record = completedSession(for: notificationID) else { return }
+    func continueCycle(from notificationID: String, category: String) {
+        // A history correction can change the next mode without changing the end time.
+        guard let record = completedSession(for: notificationID),
+            category == TimerNotifications.category(for: record.kind).identifier
+        else { return }
         selectSession(record.kind.nextSession)
         start()
     }
@@ -323,6 +329,36 @@ final class TimerModel {
         }
     }
 
+    func editSession(_ entry: SessionWeek.Entry, action: HistoryAction) {
+        guard historyLoaded, records.indices.contains(entry.index), records[entry.index] == entry.record else { return }
+        var updated = records
+        switch action {
+        case .changeType: updated[entry.index].kind = entry.record.kind.nextSession
+        case .delete: updated.remove(at: entry.index)
+        }
+        guard save(updated) else { return }
+        if entry.index == records.indices.last { notifications.clear(entry.record) }
+        records = updated
+        historyEdits.append((entry, action))
+    }
+
+    func undoHistoryEdit() {
+        guard let (entry, action) = historyEdits.last else { return }
+        // Restore only the edited row. New timers can finish while History is open.
+        var updated = records
+        switch action {
+        case .changeType: updated[entry.index] = entry.record
+        case .delete: updated.insert(entry.record, at: entry.index)
+        }
+        guard save(updated) else { return }
+        records = updated
+        historyEdits.removeLast()
+    }
+
+    func clearHistoryUndo() {
+        historyEdits.removeAll()
+    }
+
     private func loadHistory() {
         do {
             records = try store.load() + records
@@ -336,12 +372,17 @@ final class TimerModel {
     private func saveHistory() {
         if !historyLoaded { loadHistory() }
         guard historyLoaded else { return }
+        _ = save(records)
+    }
 
+    private func save(_ history: [SessionRecord]) -> Bool {
         do {
-            try store.save(records)
+            try store.save(history)
             historyError = nil
+            return true
         } catch {
             historyError = "Couldn’t save session history."
+            return false
         }
     }
 

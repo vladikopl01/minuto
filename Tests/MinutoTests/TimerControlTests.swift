@@ -61,10 +61,10 @@ final class TimerControlTests {
         #expect(timer.durationInput == "25")
 
         let reopened = TimerModel(defaults: defaults, store: store)
-        reopened.continueCycle(from: focus.notificationID)
+        reopened.continueCycle(from: focus.notificationID, category: TimerNotifications.focusCategory.identifier)
         #expect(reopened.run == nil)
         reopened.durationInput = ""
-        reopened.continueCycle(from: rest.notificationID)
+        reopened.continueCycle(from: rest.notificationID, category: TimerNotifications.breakCategory.identifier)
         #expect(reopened.run?.kind == .focus)
         #expect(reopened.run?.duration == .seconds(1_500))
         reopened.stop()
@@ -300,7 +300,7 @@ final class TimerControlTests {
         reopened.switchMode()
         #expect(reopened.durationInput == "20")
         #expect(reopened.sessions[presetsFor: .rest] == [5, 18, 30])
-        reopened.continueCycle(from: rest.notificationID)
+        reopened.continueCycle(from: rest.notificationID, category: TimerNotifications.breakCategory.identifier)
         #expect(reopened.run?.kind == .focus)
     }
 
@@ -312,11 +312,11 @@ final class TimerControlTests {
         #expect(timer.selectedKind == .rest)
         #expect(timer.durationInput == "15")
         let reopened = TimerModel(defaults: defaults, store: store)
-        reopened.continueCycle(from: record.notificationID)
+        reopened.continueCycle(from: record.notificationID, category: TimerNotifications.focusCategory.identifier)
         let rest = try #require(reopened.run)
         #expect(rest.kind == .rest)
         #expect(rest.duration == .seconds(900))
-        reopened.continueCycle(from: record.notificationID)
+        reopened.continueCycle(from: record.notificationID, category: TimerNotifications.focusCategory.identifier)
         #expect(reopened.run == rest)
     }
 
@@ -532,6 +532,76 @@ final class TimerControlTests {
         timer.stop()
         timer.repeatLastSession()
         #expect(timer.run == nil)
+    }
+
+    @Test func historyCorrectionsRecalculateTotalsAndUndoPreservesNewSessions() throws {
+        let now = Date.now
+        let first = SessionRecord(endedAt: now, scheduledSeconds: 600, elapsedSeconds: 150)
+        let second = SessionRecord(endedAt: now, scheduledSeconds: 300, elapsedSeconds: 300)
+        try store.save([first, second])
+        let model = TimerModel(defaults: defaults, store: store)
+        let entry = SessionWeek.Entry(index: 0, record: first)
+        model.editSession(entry, action: .changeType)
+        model.editSession(entry, action: .delete)  // Ignore a stale menu action.
+        #expect(SessionTotals(records: model.records, now: now).today == 300)
+        #expect(SessionTotals(records: model.records, kind: .rest, now: now).today == 150)
+        let week = try #require(SessionWeek(containing: now, records: model.records, now: now, calendar: .current))
+        #expect(week.seconds == 300)
+        #expect(week.breakSeconds == 150)
+        #expect(try store.load() == model.records)
+        model.editSession(.init(index: 1, record: second), action: .delete)
+        #expect(SessionTotals(records: model.records).previous == nil)
+        #expect(try store.load().count == 1)
+
+        model.start()
+        model.stop()
+        let newest = try #require(model.records.last)
+        model.undoHistoryEdit()
+        #expect(model.records.map(\.kind) == [.rest, .focus, .focus])
+        model.undoHistoryEdit()
+        #expect(!model.canUndoHistoryEdit)
+        #expect(model.records == [first, second, newest])
+        #expect(try store.load() == model.records)
+    }
+
+    @Test func editingTheLastSessionClearsItsCompletionActions() throws {
+        let start = ClockReading()
+        timer.durationInput = "1"
+        timer.start(at: start)
+        timer.extend(by: 5, at: ClockReading(awake: start.awake.advanced(by: .seconds(60))))
+        let record = try #require(timer.repeatableSession)
+        let banner = TimerNotifications.request(for: record)
+        timer.editSession(.init(index: 0, record: record), action: .changeType)
+        #expect(timer.repeatableSession == nil)
+        timer.continueCycle(from: banner.identifier, category: banner.content.categoryIdentifier)
+        #expect(timer.run == nil)
+        timer.undoHistoryEdit()
+        timer.editSession(.init(index: 0, record: record), action: .delete)
+        #expect(timer.records.isEmpty)
+        #expect(timer.repeatableSession == nil)
+        timer.continueCycle(from: banner.identifier, category: banner.content.categoryIdentifier)
+        #expect(timer.run == nil)
+        timer.undoHistoryEdit()
+        #expect(timer.records == [record])
+        #expect(timer.repeatableSession == record)
+    }
+
+    @Test func historyWriteFailuresPreserveTheRowAndUndoStack() throws {
+        timer.start()
+        timer.stop()
+        let record = try #require(timer.records.first)
+        let entry = SessionWeek.Entry(index: 0, record: record)
+        try FileManager.default.removeItem(at: store.url)
+        try FileManager.default.createDirectory(at: store.url, withIntermediateDirectories: false)
+        timer.editSession(entry, action: .delete)
+        #expect(timer.historyError != nil)
+        #expect(timer.records == [record])
+        #expect(!timer.canUndoHistoryEdit)
+        try FileManager.default.removeItem(at: store.url)
+        timer.editSession(entry, action: .delete)
+        #expect(timer.historyError == nil)
+        #expect(timer.canUndoHistoryEdit)
+        #expect(try store.load().isEmpty)
     }
 
     @Test func restartRepeatsTheCompletedSessionAcrossLaunchesAndIgnoresStaleAlerts() throws {

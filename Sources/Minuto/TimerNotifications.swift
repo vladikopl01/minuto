@@ -35,16 +35,19 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([Self.focusCategory, Self.breakCategory])
     }
 
+    static func category(for kind: SessionKind) -> UNNotificationCategory {
+        switch kind {
+        case .focus: focusCategory
+        case .rest: breakCategory
+        }
+    }
+
     static func request(for record: SessionRecord) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "\(record.kind.title) complete"
         content.body = Duration.seconds(record.scheduledSeconds)
             .formatted(.units(allowed: [.hours, .minutes], width: .wide))
-        content.categoryIdentifier =
-            switch record.kind {
-            case .focus: focusCategory.identifier
-            case .rest: breakCategory.identifier
-            }
+        content.categoryIdentifier = category(for: record.kind).identifier
         content.sound = .default
         return UNNotificationRequest(identifier: record.notificationID, content: content, trigger: nil)
     }
@@ -68,10 +71,11 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let identifier = response.notification.request.identifier
+        let request = response.notification.request
         switch response.actionIdentifier {
-        case Self.restartAction: await timer?.restart(from: identifier)
-        case Self.cycleAction: await timer?.continueCycle(from: identifier)
+        case Self.restartAction: await timer?.restart(from: request.identifier)
+        case Self.cycleAction:
+            await timer?.continueCycle(from: request.identifier, category: request.content.categoryIdentifier)
         default: break
         }
     }

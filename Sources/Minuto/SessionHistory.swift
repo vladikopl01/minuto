@@ -24,7 +24,7 @@ struct SessionRecord: Codable, Equatable {
     let endedAt: Date
     let scheduledSeconds: Int64
     let elapsedSeconds: Int64
-    let kind: SessionKind
+    var kind: SessionKind
     // Preserve text already saved by build 7 when rewriting Sessions.json.
     private let label: String?
 
@@ -75,9 +75,16 @@ struct SessionTotals {
 }
 
 struct SessionWeek {
+    // Keep the original position when sorting a day. Two timers can share an end time.
+    struct Entry {
+        let index: Int
+        let record: SessionRecord
+    }
+
     struct Day {
         let date: Date
-        let sessions: [SessionRecord]
+        let isToday: Bool
+        let sessions: [Entry]
         let seconds: Int64
         let breakSeconds: Int64
     }
@@ -92,25 +99,27 @@ struct SessionWeek {
 
     init?(containing date: Date, records: [SessionRecord], now: Date, calendar: Calendar) {
         guard let week = calendar.dateInterval(of: .weekOfYear, for: date) else { return nil }
-        var grouped: [Date: [SessionRecord]] = [:]
+        var grouped: [Date: [Entry]] = [:]
         var hasEarlierSessions = false
-        for record in records {
+        for (index, record) in records.enumerated() {
             if record.endedAt < week.start {
                 hasEarlierSessions = true
             } else if record.endedAt < week.end {
                 let day = calendar.startOfDay(for: record.endedAt)
-                grouped[day, default: []].append(record)
+                grouped[day, default: []].append(Entry(index: index, record: record))
             }
         }
 
+        let today = calendar.startOfDay(for: now)
         // A local day can be 23 or 25 hours when the clocks change.
         days = (0..<7).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: week.start) else { return nil }
             let day = calendar.startOfDay(for: date)
-            let sessions = (grouped[day] ?? []).sorted { $0.endedAt > $1.endedAt }
-            let seconds = sessions.reduce(0) { $0 + $1.focusSeconds }
-            let breakSeconds = sessions.reduce(0) { $0 + ($1.kind.isBreak ? $1.elapsedSeconds : 0) }
-            return Day(date: day, sessions: sessions, seconds: seconds, breakSeconds: breakSeconds)
+            let sessions = (grouped[day] ?? []).sorted { $0.record.endedAt > $1.record.endedAt }
+            let seconds = sessions.reduce(0) { $0 + $1.record.focusSeconds }
+            let breakSeconds = sessions.reduce(0) { $0 + ($1.record.kind.isBreak ? $1.record.elapsedSeconds : 0) }
+            return Day(
+                date: day, isToday: day == today, sessions: sessions, seconds: seconds, breakSeconds: breakSeconds)
         }
         previous = hasEarlierSessions ? calendar.date(byAdding: .weekOfYear, value: -1, to: week.start) : nil
         next = week.end <= now ? week.end : nil

@@ -35,14 +35,22 @@ struct HistoryView: View {
                 if week.sessionCount == 0 {
                     ContentUnavailableView("No sessions this week", systemImage: "calendar")
                 } else {
-                    WeekDetails(week: week, goal: timer.sessions.dailyGoal)
+                    WeekDetails(week: week, goal: timer.sessions.dailyGoal, edit: timer.editSession)
                         .id(first.date)
                 }
             }
         }
         .padding(20)
         .frame(minWidth: 480, minHeight: 400, alignment: .top)
+        .toolbar {
+            if timer.canUndoHistoryEdit {
+                Button("Undo", systemImage: "arrow.uturn.backward", action: timer.undoHistoryEdit)
+                    .keyboardShortcut("z")
+                    .help("Undo last history change")
+            }
+        }
         .onAppear { today = .now }
+        .onDisappear { timer.clearHistoryUndo() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
     }
 
@@ -68,10 +76,13 @@ struct HistoryView: View {
 private struct WeekDetails: View {
     let week: SessionWeek
     let goal: Int64?
+    let edit: (SessionWeek.Entry, TimerModel.HistoryAction) -> Void
     @State private var selection: Date?
 
     var body: some View {
-        let selected = week.days.first { $0.date == selection } ?? week.days.last { !$0.sessions.isEmpty }
+        let selected =
+            week.days.first { $0.date == selection && !$0.sessions.isEmpty }
+            ?? week.days.last { !$0.sessions.isEmpty }
         let peak = week.days.map(\.seconds).max() ?? 0
 
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -101,7 +112,7 @@ private struct WeekDetails: View {
             dayHeader(selected)
                 .padding(.top, 4)
 
-            SessionList(sessions: selected.sessions)
+            SessionList(sessions: selected.sessions, edit: edit)
                 .id(selected.date)
         }
     }
@@ -149,6 +160,8 @@ private struct WeekDetails: View {
 
     private func dayButton(_ day: SessionWeek.Day, peak: Int64, selected: Bool) -> some View {
         let fraction = CGFloat(day.seconds) / CGFloat(max(1, peak))
+        let tile = RoundedRectangle(cornerRadius: 10)
+        let date = Text(day.date, format: .dateTime.weekday(.wide).month().day())
         return Button {
             selection = day.date
         } label: {
@@ -166,19 +179,26 @@ private struct WeekDetails: View {
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .background(SessionKind.focus.tint.opacity(selected ? 0.12 : 0), in: .rect(cornerRadius: 10))
+            .background(SessionKind.focus.tint.opacity(selected ? 0.12 : 0), in: tile)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(day.sessions.isEmpty)
-        .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide).month().day()))
+        .overlay {
+            if day.isToday {
+                tile.strokeBorder(SessionKind.focus.tint, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityLabel(day.isToday ? Text("Today, \(date)") : date)
         .accessibilityValue(Duration.seconds(day.seconds).formatted(.units(width: .wide)))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 struct SessionList: View {
-    let sessions: [SessionRecord]
+    let sessions: [SessionWeek.Entry]
+    let edit: (SessionWeek.Entry, TimerModel.HistoryAction) -> Void
     @State private var overflow: Edge.Set = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -187,10 +207,29 @@ struct SessionList: View {
 
     var body: some View {
         List {
-            ForEach(sessions.enumerated(), id: \.offset) { _, session in
-                sessionRow(session)
-                    .padding(.trailing, gutter)
-                    .listRowSeparator(.hidden)
+            ForEach(sessions, id: \.index) { entry in
+                HStack(spacing: 6) {
+                    sessionRow(entry.record)
+                    Menu {
+                        sessionActions(entry)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(width: 22, height: 22)
+                            .contentShape(.rect)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(
+                        "Actions for \(entry.record.kind.title) at \(entry.record.endedAt, style: .time)"
+                    )
+                    .help("Session actions")
+                }
+                .contentShape(.rect)
+                .contextMenu { sessionActions(entry) }
+                .padding(.trailing, gutter)
+                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -209,6 +248,18 @@ struct SessionList: View {
         }
         // Move the native scroller into the window margin, keeping the durations aligned.
         .padding(.trailing, -gutter)
+    }
+
+    @ViewBuilder
+    private func sessionActions(_ entry: SessionWeek.Entry) -> some View {
+        let other = entry.record.kind.nextSession
+        Button("Change to \(other.title)", systemImage: other.systemImage) {
+            edit(entry, .changeType)
+        }
+        Divider()
+        Button("Delete Session", systemImage: "trash", role: .destructive) {
+            edit(entry, .delete)
+        }
     }
 
     nonisolated static func overflowingEdges(_ geometry: ScrollGeometry) -> Edge.Set {
