@@ -51,9 +51,10 @@ struct SessionRecord: Codable, Equatable {
 }
 
 struct SessionTotals {
+    let kind: SessionKind
     let previous: Int64?
-    let today: Int64
-    let allTime: Int64
+    private(set) var today: Int64
+    private(set) var allTime: Int64
 
     init(records: [SessionRecord], kind: SessionKind = .focus, now: Date = .now, calendar: Calendar = .current) {
         var previous: Int64?
@@ -68,9 +69,25 @@ struct SessionTotals {
             }
         }
 
+        self.kind = kind
         self.previous = previous
         self.today = today
         self.allTime = allTime
+    }
+
+    // Keep saved history immutable while the visible countdown advances. A continuation
+    // already includes the original session in its elapsed time and in saved history.
+    func including(_ run: TimerRun?, at now: ClockReading, date: Date, calendar: Calendar = .current) -> Self {
+        guard let run, run.kind == kind else { return self }
+        var result = self
+        let elapsed = max(0, run.elapsed(at: now).components.seconds)
+        result.today += elapsed
+        result.allTime += elapsed
+        if let original = run.continuing {
+            result.allTime -= original.elapsedSeconds
+            if calendar.isDate(original.endedAt, inSameDayAs: date) { result.today -= original.elapsedSeconds }
+        }
+        return result
     }
 }
 

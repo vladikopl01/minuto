@@ -7,9 +7,9 @@ import UserNotifications
 @MainActor
 final class TimerControlTests {
     private let suite = "MinutoTests.\(UUID().uuidString)"
-    private let defaults: UserDefaults
-    private let store: SessionStore
-    private let timer: TimerModel
+    let defaults: UserDefaults
+    let store: SessionStore
+    let timer: TimerModel
 
     init() throws {
         let name = suite
@@ -153,6 +153,25 @@ final class TimerControlTests {
                 }
                 #expect(hasModeColor, "Missing \(kind.title) color in columns \(half)")
             }
+        }
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func undoProgressKeepsTheStoppedSessionsColorAfterSwitchingModes(scheme: ColorScheme) throws {
+        for kind in [SessionKind.focus, .rest] {
+            timer.start()
+            timer.stop()
+            timer.switchMode()
+            let stop = try #require(timer.undoableStop)
+            let button = UndoStopButton(kind: stop.kind, deadline: stop.deadline, isVisible: false) {}
+                .accentColor(.green)
+                .background(scheme == .dark ? Color.black : Color.white)
+                .environment(\.colorScheme, scheme)
+            let image = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: button).cgImage))
+            // Sample the progress fill outside the Undo icon.
+            let color = try #require(image.colorAt(x: 6, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            let expected = try #require((kind.isBreak ? NSColor(.breakAccent) : .systemGreen).usingColorSpace(.sRGB))
+            #expect(abs(color.hueComponent - expected.hueComponent) < 0.04)
         }
     }
 

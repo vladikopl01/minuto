@@ -9,25 +9,24 @@ private let extensionMinutes = quickAdjustments.filter { $0 > 0 }
 
 struct TimerPopover: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var timer: TimerModel
     let updates: AppUpdates
     @FocusState private var editingDuration: Bool
     @State private var clickMonitor: Any?
     @State private var isVisible = false
+    @State private var today = Date.now
 
     var body: some View {
-        VStack(spacing: 16) {
-            timerSection
-
-            VStack(spacing: 8) {
-                SessionStats(
-                    records: timer.records, kind: timer.run?.kind ?? timer.selectedKind, goal: timer.sessions.dailyGoal)
-
-                if let error = timer.historyError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        // Compute the saved base outside the visible timeline. Each tick adds just the active run.
+        let totals = SessionTotals(records: timer.records, kind: timer.run?.kind ?? timer.selectedKind, now: today)
+        return VStack(spacing: 16) {
+            if isVisible, timer.run?.deadline != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    sessionContent(totals, at: ClockReading())
                 }
+            } else {
+                sessionContent(totals, at: ClockReading())
             }
 
             if let version = updates.availableVersion, timer.run == nil {
@@ -37,37 +36,57 @@ struct TimerPopover: View {
 
             footer
         }
+        .overlay(alignment: .bottom) {
+            if isVisible && timer.celebratingGoal {
+                GoalConfetti()
+                    .frame(height: 200)
+                    .padding(.bottom, 40)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .padding(18)
         .frame(width: 312)
         // MenuBarExtra keeps the popover and its timeline alive after dismissal.
-        .onAppear { isVisible = true }
+        .onAppear {
+            today = .now
+            isVisible = true
+        }
         .onDisappear { isVisible = false }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
     }
 
-    private var timerSection: some View {
-        VStack(spacing: sectionSpacing) {
-            sessionHeader
+    private func sessionContent(_ saved: SessionTotals, at now: ClockReading) -> some View {
+        let run = timer.run
+        let totals = saved.including(run, at: now, date: today)
+        let goal = totals.kind.isBreak ? nil : timer.sessions.dailyGoal
+        let reached = goal.map { saved.today < $0 && totals.today >= $0 } ?? false
+        return VStack(spacing: 16) {
+            VStack(spacing: sectionSpacing) {
+                sessionHeader
 
-            if let run = timer.run {
-                VStack(spacing: 8) {
-                    CountdownReadout(run: run, isVisible: isVisible)
-
-                    ControlGroup {
-                        ForEach(extensionMinutes, id: \.self) { minutes in
-                            Button("+\(minutes)m") { timer.extend(by: minutes) }
-                                .disabled(!timer.canExtend(by: minutes))
-                                .accessibilityLabel("Add \(minutes) minutes to this timer")
-                                .help("Add \(minutes) minutes to this timer")
-                        }
-                    }
-                    .controlSize(.small)
-                    .frame(height: 28)
+                if let run {
+                    CountdownReadout(run: run, now: now, timer: timer)
+                } else {
+                    durationEditor
                 }
-            } else {
-                durationEditor
+
+                timerControls
             }
 
-            timerControls
+            VStack(spacing: 8) {
+                SessionStats(totals: totals, goal: goal, live: run != nil)
+                    .accessibilityValue(timer.celebratingGoal ? "Daily focus goal reached" : "")
+
+                if let error = timer.historyError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onChange(of: isVisible && reached, initial: true) { _, crossed in
+            if crossed { timer.celebrateGoalIfReached(from: saved.today, to: totals.today, date: today) }
         }
     }
 
@@ -84,16 +103,27 @@ struct TimerPopover: View {
             .foregroundStyle(.secondary)
             .frame(height: SessionControls.height)
         } else {
-            SessionControls(timer: timer)
+            SessionControls(timer: timer, isVisible: isVisible)
         }
     }
 
+    private var canStart: Bool { timer.focusUntil?.isValid ?? (timer.inputMinutes != nil) }
+
     private var durationEditor: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 14) {
-                stepButton(by: -1)
-                durationField
-                stepButton(by: 1)
+            if let time = timer.focusUntil {
+                HStack(spacing: 8) {
+                    timeStepper("Hours", time: time, field: \.hours, step: 60)
+                    Text(":").font(.system(size: 28, weight: .semibold, design: .rounded)).accessibilityHidden(true)
+                    timeStepper("Minutes", time: time, field: \.minutes, step: 1)
+                }
+                .frame(height: readoutHeight)
+            } else {
+                HStack(spacing: 14) {
+                    stepButton(by: -1)
+                    durationField
+                    stepButton(by: 1)
+                }
             }
 
             ControlGroup {
@@ -104,13 +134,70 @@ struct TimerPopover: View {
             .controlSize(.small)
             .frame(height: 28)
 
-            if !timer.durationInput.isEmpty && timer.inputMinutes == nil {
-                Text("Enter a positive duration in whole minutes.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            finishPreview
         }
     }
+
+    private var finishPreview: some View {
+        HStack(spacing: 6) {
+            if canStart && isVisible {
+                TimelineView(.everyMinute) { context in
+                    let now = context.date
+                    if let end = timer.focusUntil?.next(after: now) {
+                        let minutes = Int64(ceil(end.timeIntervalSince(now) / 60))
+                        let day = Calendar.current.isDate(end, inSameDayAs: now) ? "Today" : "Tomorrow"
+                        Text("\(day) · \(TimerText.compact(minutes * 60))")
+                    } else if let minutes = timer.inputMinutes {
+                        FinishTime(end: now.addingTimeInterval(TimeInterval(minutes * 60)))
+                    }
+                }
+                if timer.selectedKind == .focus { Text("·").accessibilityHidden(true) }
+            } else if !canStart, timer.focusUntil != nil {
+                Text("Use 00–23 and 00–59.")
+            } else if !canStart && !timer.durationInput.isEmpty {
+                Text("Enter positive whole minutes.")
+            }
+
+            if timer.selectedKind == .focus {
+                let label = timer.focusUntil == nil ? "Focus until…" : "Use duration"
+                Button(label, action: toggleTimeEntry)
+                    .buttonStyle(.link)
+                    .foregroundStyle(Color.accentColor)
+                    .popoverShortcut("u", when: isVisible, help: label)
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .frame(height: 16)
+    }
+
+    private func toggleTimeEntry() {
+        if timer.focusUntil == nil {
+            editingDuration = false
+            let minutes = timer.inputMinutes ?? timer.sessions.focusMinutes
+            timer.focusUntil = FocusDeadline(Date.now.addingTimeInterval(TimeInterval(minutes * 60)))
+        } else {
+            timer.focusUntil = nil
+            editingDuration = true
+        }
+    }
+
+    private func timeStepper(
+        _ label: String, time: FocusDeadline, field: WritableKeyPath<FocusDeadline, String>, step: Int
+    ) -> some View {
+        // SwiftUI can read the field once more while removing the editor.
+        let value = Binding(
+            get: { (timer.focusUntil ?? time)[keyPath: field] },
+            set: { timer.focusUntil?[keyPath: field] = $0 }
+        )
+        return FocusTimeStepper(
+            label: label, value: value, minuteShortcuts: isVisible && step == 1,
+            adjust: { timer.adjustDuration(by: step * $0) }, start: start)
+    }
+
+    private var atMinimum: Bool { timer.focusUntil == nil && timer.inputMinutes == 1 }
 
     private func quickAdjustment(by change: Int) -> some View {
         let sign = change < 0 ? "-" : "+"
@@ -120,7 +207,7 @@ struct TimerPopover: View {
             timer.adjustDuration(by: change)
         }
         .accessibilityLabel(change < 0 ? "Subtract \(minutes) minutes" : "Add \(minutes) minutes")
-        .disabled(change < 0 && timer.inputMinutes == 1)
+        .disabled(change < 0 && atMinimum)
     }
 
     private var durationField: some View {
@@ -187,13 +274,14 @@ struct TimerPopover: View {
         .buttonBorderShape(.circle)
         .controlSize(.large)
         .buttonRepeatBehavior(.enabled)
-        .disabled(change < 0 && timer.inputMinutes == 1)
+        .disabled(change < 0 && atMinimum)
         .accessibilityLabel(label)
-        .help(label)
+        .popoverShortcut(change < 0 ? "-" : "+", when: isVisible, help: label)
     }
 
     private var timerControls: some View {
-        HStack(spacing: 8) {
+        let animate = isVisible && !reduceMotion
+        return HStack(spacing: 8) {
             if let run = timer.run {
                 let paused = run.deadline == nil
                 primaryButton(
@@ -213,10 +301,15 @@ struct TimerPopover: View {
                     "Start \(timer.selectedKind.title)", systemImage: "play.fill", kind: timer.selectedKind,
                     action: start
                 )
-                .disabled(timer.inputMinutes == nil)
-                .keyboardShortcut(.defaultAction)
+                .disabled(!canStart)
+                .keyboardShortcut(isVisible ? .defaultAction : nil)
 
-                if let previous = timer.repeatableSession {
+                if let stop = timer.undoableStop {
+                    UndoStopButton(kind: stop.kind, deadline: stop.deadline, isVisible: isVisible) {
+                        timer.undoStop()
+                    }
+                    .transition(.opacity.animation(animate ? .easeOut(duration: 0.09) : nil))
+                } else if let previous = timer.repeatableSession {
                     Button {
                         editingDuration = false
                         timer.repeatLastSession()
@@ -232,6 +325,8 @@ struct TimerPopover: View {
         }
         .controlSize(.large)
         .buttonBorderShape(.roundedRectangle(radius: 10))
+        // Clear the Undo label before the leading button expands into its space.
+        .animation(animate ? .smooth(duration: 0.22).delay(0.07) : nil, value: timer.canUndoStop)
     }
 
     @ViewBuilder
@@ -258,7 +353,7 @@ struct TimerPopover: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 18)
             }
-            .keyboardShortcut("y")
+            .keyboardShortcut(isVisible ? KeyboardShortcut("y") : nil)
 
             Button {
                 showWindow(SettingsView.windowID)
@@ -267,14 +362,14 @@ struct TimerPopover: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 18)
             }
-            .keyboardShortcut(",")
+            .keyboardShortcut(isVisible ? KeyboardShortcut(",") : nil)
 
             Button(action: timer.quit) {
                 Label("Quit", systemImage: "power")
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 44, minHeight: 18)
             }
-            .keyboardShortcut("q")
+            .keyboardShortcut(isVisible ? KeyboardShortcut("q") : nil)
             .accessibilityLabel("Quit Minuto")
         }
         .controlSize(.small)
@@ -292,7 +387,7 @@ struct TimerPopover: View {
     }
 
     private func start() {
-        guard timer.inputMinutes != nil else { return }
+        guard canStart else { return }
         editingDuration = false
         timer.start()
     }
@@ -317,76 +412,94 @@ struct BreakActionStyle: ButtonStyle {
     }
 }
 
-private struct CountdownReadout: View {
-    let run: TimerRun
-    let isVisible: Bool
+private struct FinishTime: View {
+    let end: Date
 
     var body: some View {
-        if isVisible && run.deadline != nil {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in readout }
+        let calendar = Calendar.current
+        if calendar.isDateInToday(end) {
+            Text("Ends at \(end, format: .dateTime.hour().minute())")
+        } else if calendar.isDateInTomorrow(end) {
+            Text("Ends tomorrow at \(end, format: .dateTime.hour().minute())")
         } else {
-            readout
+            Text("Ends \(end, format: .dateTime.month().day().hour().minute())")
         }
     }
+}
 
-    private var readout: some View {
-        let now = ClockReading()
+private struct CountdownReadout: View {
+    let run: TimerRun
+    let now: ClockReading
+    let timer: TimerModel
+
+    var body: some View {
         let date = Date.now
         let remaining = TimerText.clock(TimerText.roundedUpSeconds(run.remaining(at: now)))
         let elapsed = TimerText.clock(run.elapsed(at: now).components.seconds)
 
-        return VStack(spacing: 0) {
+        return VStack(spacing: 8) {
             Text(remaining)
                 .font(timerDigits)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .accessibilityLabel("Time remaining")
                 .accessibilityValue(remaining)
+                .frame(height: readoutHeight)
+
+            TimerExtensions(timer: timer)
 
             HStack(spacing: 5) {
                 Text("\(elapsed) elapsed")
                 if let end = run.estimatedEnd(at: now, date: date) {
                     Text("·").accessibilityHidden(true)
-                    if Calendar.current.isDate(end, inSameDayAs: date) {
-                        Text("Ends at \(end, format: .dateTime.hour().minute())")
-                    } else {
-                        Text("Ends \(end, format: .dateTime.month().day().hour().minute())")
-                    }
+                    FinishTime(end: end)
                 }
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+            .frame(height: 16)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: readoutHeight)
+    }
+}
+
+private struct TimerExtensions: View {
+    let timer: TimerModel
+
+    var body: some View {
+        ControlGroup {
+            ForEach(extensionMinutes, id: \.self) { minutes in
+                Button("+\(minutes)m") { timer.extend(by: minutes) }
+                    .disabled(!timer.canExtend(by: minutes))
+                    .accessibilityLabel("Add \(minutes) minutes to this timer")
+                    .help("Add \(minutes) minutes to this timer")
+            }
+        }
+        .controlSize(.small)
+        .frame(height: 28)
     }
 }
 
 struct SessionStats: View {
-    let records: [SessionRecord]
-    var kind: SessionKind = .focus
+    let totals: SessionTotals
     var goal: Int64?
-    @State private var today = Date.now
+    var live = false
 
     var body: some View {
-        let totals = SessionTotals(records: records, kind: kind, now: today)
-        let focusGoal = kind.isBreak ? nil : goal
-
-        HStack(spacing: 8) {
+        let format = live ? TimerText.clock : TimerText.compact
+        return HStack(spacing: 8) {
             stat("Previous", value: totals.previous.map(TimerText.clock) ?? "—")
             stat(
-                focusGoal.map { "Today · \(TimerText.goalProgress(focused: totals.today, goal: $0))" } ?? "Today",
-                value: TimerText.compact(totals.today)
+                goal.map { "Today · \(TimerText.goalProgress(focused: totals.today, goal: $0))" } ?? "Today",
+                value: format(totals.today)
             )
             .help(
-                focusGoal.map { "Daily focus goal: \(TimerText.compact($0))" }
-                    ?? (kind.isBreak ? "Time on breaks today" : "Time focused today"))
-            stat("All time", value: TimerText.compact(totals.allTime))
+                goal.map { "Daily focus goal: \(TimerText.compact($0))" }
+                    ?? (totals.kind.isBreak ? "Time on breaks today" : "Time focused today"))
+            stat("All time", value: format(totals.allTime))
         }
-        .onAppear { today = .now }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
     }
 
     private func stat(_ label: String, value: String) -> some View {

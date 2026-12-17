@@ -4,6 +4,7 @@ enum MenuBarIcon: String {
     case relay
     case pause = "pause.fill"
     case bell = "bell.fill"
+    case goal = "party.popper.fill"
     case rest = "cup.and.saucer.fill"
 
     static let size = CGSize(width: 16, height: 16)

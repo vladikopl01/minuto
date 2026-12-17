@@ -1,5 +1,30 @@
 import Foundation
 
+struct FocusDeadline: Equatable {
+    var hours: String
+    var minutes: String
+
+    init(_ date: Date, calendar: Calendar = .current) {
+        hours = String(format: "%02d", calendar.component(.hour, from: date))
+        minutes = String(format: "%02d", calendar.component(.minute, from: date))
+    }
+
+    private var components: DateComponents? {
+        guard hours.count <= 2, minutes.count <= 2, hours.allSatisfy(\.isNumber), minutes.allSatisfy(\.isNumber),
+            let hour = Int(hours), (0..<24).contains(hour), let minute = Int(minutes), (0..<60).contains(minute)
+        else { return nil }
+        return DateComponents(hour: hour, minute: minute, second: 0)
+    }
+
+    var isValid: Bool { components != nil }
+
+    // Resolve the wall time again at Start, including across midnight and clock changes.
+    func next(after now: Date, calendar: Calendar = .current) -> Date? {
+        guard let components else { return nil }
+        return calendar.nextDate(after: now, matching: components, matchingPolicy: .nextTime)
+    }
+}
+
 struct ClockReading: Sendable {
     var awake: SuspendingClock.Instant = .now
     var continuous: ContinuousClock.Instant = .now

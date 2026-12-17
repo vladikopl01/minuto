@@ -7,6 +7,13 @@ extension SessionKind {
     var systemImage: String { isBreak ? "cup.and.saucer" : "target" }
 }
 
+extension View {
+    func popoverShortcut(_ key: Character, when visible: Bool, help: String) -> some View {
+        keyboardShortcut(visible ? KeyboardShortcut(KeyEquivalent(key)) : nil)
+            .help("\(help) (⌘\(key.uppercased()))")
+    }
+}
+
 struct SessionControls: View {
     static let height: CGFloat = 29
 
@@ -14,6 +21,7 @@ struct SessionControls: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     let timer: TimerModel
+    var isVisible = false
 
     private var isBreak: Bool { timer.selectedKind.isBreak }
 
@@ -22,7 +30,7 @@ struct SessionControls: View {
             HStack(spacing: 4) {
                 let presets = timer.sessions[presetsFor: timer.selectedKind]
                 ForEach(presets.indices, id: \.self) { index in
-                    presetButton(minutes: presets[index])
+                    presetButton(minutes: presets[index], index: index)
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity)
@@ -65,16 +73,17 @@ struct SessionControls: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(kind.title)
+        .popoverShortcut(kind.isBreak ? "b" : "f", when: isVisible, help: kind.title)
         .accessibilityLabel(kind.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func presetButton(minutes: Int) -> some View {
-        let selected = timer.inputMinutes == minutes
+    private func presetButton(minutes: Int, index: Int) -> some View {
+        let selected = timer.focusUntil == nil && timer.inputMinutes == minutes
         let tint = timer.selectedKind.tint
         let shape = Capsule(style: .circular)
         return Button {
+            timer.focusUntil = nil
             timer.durationInput = String(minutes)
         } label: {
             Text(TimerText.preset(minutes))
@@ -95,7 +104,7 @@ struct SessionControls: View {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .help("Set to \(minutes) minutes")
+        .popoverShortcut(Character(String(index + 1)), when: isVisible, help: "Set to \(minutes) minutes")
         .accessibilityLabel("Set to \(minutes) minutes")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

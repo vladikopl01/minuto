@@ -28,17 +28,28 @@ final class TimerModel {
     let notifications = TimerNotifications()
 
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var stopExpiry: Task<Void, Never>?
+    private var stopped: (run: TimerRun, record: SessionRecord, expires: ContinuousClock.Instant)?
+    static let undoWindow = Duration.seconds(8)
+    var undoableStop: (kind: SessionKind, deadline: ContinuousClock.Instant)? {
+        stopped.map { ($0.run.kind, $0.expires) }
+    }
+    var canUndoStop: Bool { stopped != nil }
+    @ObservationIgnored private var lastCelebratedDay: Date?
+    private(set) var celebratingGoal = false
     @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
     @ObservationIgnored private var historyLoaded = false
     // Keep an unfinished edit across mode switches without writing it to Settings.
     @ObservationIgnored private var otherModeMinutes: Int?
 
     var durationInput: String
+    var focusUntil: FocusDeadline?
     private(set) var selectedKind = SessionKind.focus
     var sessions: SessionSettings {
         didSet {
             guard oldValue != sessions else { return }
             sessions.save(to: defaults)
+            if oldValue.dailyGoal != sessions.dailyGoal { celebratingGoal = false }
             if oldValue.minutes(for: selectedKind) != sessions.minutes(for: selectedKind) {
                 durationInput = String(sessions.minutes(for: selectedKind))
             }
@@ -161,6 +172,7 @@ final class TimerModel {
 
     private func selectSession(_ kind: SessionKind, minutes: Int? = nil) {
         guard run == nil else { return }
+        focusUntil = nil
         if kind != selectedKind { otherModeMinutes = inputMinutes }
         selectedKind = kind
         durationInput = String(minutes ?? sessions.minutes(for: kind))
@@ -169,6 +181,7 @@ final class TimerModel {
     var menuIcon: MenuBarIcon {
         if let run, run.deadline == nil { return .pause }
         if run?.kind.isBreak == true { return .rest }
+        if celebratingGoal { return .goal }
         return didComplete ? .bell : .relay
     }
 
@@ -177,17 +190,29 @@ final class TimerModel {
             let state = run.deadline == nil ? "\(run.kind.title) paused" : run.kind.title
             return "Minuto, \(state), \(menuTime) remaining"
         }
+        if celebratingGoal { return "Minuto, daily focus goal reached" }
         if didComplete, let last = records.last { return "Minuto, \(last.kind.title) complete" }
         return "Minuto"
     }
 
-    func adjustDuration(by change: Int) {
+    func adjustDuration(by change: Int, date: Date = .now) {
+        if let focusUntil, selectedKind == .focus {
+            let end = focusUntil.next(after: date) ?? date
+            self.focusUntil = FocusDeadline(end.addingTimeInterval(TimeInterval(change) * 60))
+            return
+        }
         let minutes = inputMinutes ?? sessions.minutes(for: selectedKind)
         durationInput = String(min(Self.maximumMinutes, max(1, minutes + change)))
     }
 
-    func start(at now: ClockReading = .init()) {
-        guard run == nil, let minutes = inputMinutes else { return }
+    func start(at now: ClockReading = .init(), date: Date = .now) {
+        guard run == nil else { return }
+        if selectedKind == .focus, let focusUntil {
+            guard let end = focusUntil.next(after: date), end > date else { return }
+            begin(.focus, duration: .seconds(end.timeIntervalSince(date)), at: now)
+            return
+        }
+        guard let minutes = inputMinutes else { return }
         switch selectedKind {
         case .focus: sessions.focusMinutes = minutes
         case .rest: sessions.breakMinutes = minutes
@@ -253,6 +278,9 @@ final class TimerModel {
 
     private func begin(_ session: TimerRun, at now: ClockReading) {
         if notificationsEnabled, let previous = records.last { notifications.clear(previous) }
+        clearStop()
+        celebratingGoal = false
+        focusUntil = nil
         lastCompletion = nil
         pauseReasons.remove(.manual)
         run = session
@@ -324,6 +352,41 @@ final class TimerModel {
 
     func stop(at now: ClockReading = .init(), endedAt: Date = .now) {
         endRun(completed: false, at: now, endedAt: endedAt)
+    }
+
+    private func offerUndo(for run: TimerRun, record: SessionRecord, at now: ClockReading) {
+        var frozen = run
+        frozen.pause(at: now)
+        let expires = now.continuous.advanced(by: Self.undoWindow)
+        stopped = (frozen, record, expires)
+        stopExpiry = Task { [weak self] in
+            do {
+                try await ContinuousClock().sleep(until: expires)
+                self?.clearStop()
+            } catch {}
+        }
+    }
+
+    private func clearStop() {
+        stopExpiry?.cancel()
+        stopExpiry = nil
+        stopped = nil
+    }
+
+    func undoStop(at now: ClockReading = .init()) {
+        guard let stopped, stopped.expires > now.continuous, run == nil, records.last == stopped.record else {
+            clearStop()
+            return
+        }
+        var restored = Array(records.dropLast())
+        if let previous = stopped.run.continuing { restored.append(previous) }
+        guard save(restored) else { return }
+        clearStop()
+        celebratingGoal = false
+        records = restored
+        selectSession(stopped.run.kind)
+        run = stopped.run
+        applyPauseState(at: now)
     }
 
     func quit() {
@@ -489,6 +552,8 @@ final class TimerModel {
         if completed { selectSession(run.kind.nextSession) }
         updateCountdown()
         saveHistory()
+        if !completed, historyLoaded { offerUndo(for: run, record: record, at: now) }
+        celebrateGoalIfReached(by: record, replacing: run.continuing)
 
         if completed {
             completionCount += 1
@@ -501,6 +566,29 @@ final class TimerModel {
         }
     }
 
+    private func celebrateGoalIfReached(by record: SessionRecord, replacing original: SessionRecord?) {
+        guard record.kind == .focus, sessions.dailyGoal != nil else { return }
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: record.endedAt)
+        guard lastCelebratedDay != day else { return }
+        let total = SessionTotals(records: records, now: record.endedAt, calendar: calendar).today
+        var before = total - record.elapsedSeconds
+        if let original, calendar.isDate(original.endedAt, inSameDayAs: day) { before += original.elapsedSeconds }
+        celebrateGoalIfReached(from: before, to: total, date: record.endedAt)
+    }
+
+    func celebrateGoalIfReached(from before: Int64, to total: Int64, date: Date) {
+        guard let goal = sessions.dailyGoal, before < goal, total >= goal else { return }
+        let day = Calendar.current.startOfDay(for: date)
+        guard lastCelebratedDay != day else { return }
+        lastCelebratedDay = day
+        celebratingGoal = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if self?.lastCelebratedDay == day { self?.celebratingGoal = false }
+        }
+    }
+
     func editSession(_ entry: SessionWeek.Entry, action: HistoryAction) {
         guard historyLoaded, records.indices.contains(entry.index), records[entry.index] == entry.record else { return }
         var updated = records
@@ -509,9 +597,11 @@ final class TimerModel {
         case .delete: updated.remove(at: entry.index)
         }
         guard save(updated) else { return }
+        celebratingGoal = false
         if entry.index == records.indices.last {
             notifications.clear(entry.record)
             run?.separateContinuation()
+            clearStop()
         }
         records = updated
         historyEdits.append((entry, action))
