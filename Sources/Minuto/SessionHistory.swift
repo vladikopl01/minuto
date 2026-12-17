@@ -97,6 +97,12 @@ struct SessionWeek {
     var seconds: Int64 { days.reduce(0) { $0 + $1.seconds } }
     var breakSeconds: Int64 { days.reduce(0) { $0 + $1.breakSeconds } }
 
+    func selectedDay(on date: Date?, calendar: Calendar) -> Day? {
+        // Browsing by week opens the latest session. A deliberate selection can be empty.
+        guard let date else { return days.last { !$0.sessions.isEmpty } }
+        return days.first { calendar.isDate($0.date, inSameDayAs: date) }
+    }
+
     init?(containing date: Date, records: [SessionRecord], now: Date, calendar: Calendar) {
         guard let week = calendar.dateInterval(of: .weekOfYear, for: date) else { return nil }
         var grouped: [Date: [Entry]] = [:]

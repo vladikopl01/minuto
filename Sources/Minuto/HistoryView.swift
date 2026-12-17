@@ -7,6 +7,10 @@ struct HistoryView: View {
     @Environment(\.calendar) private var calendar
     @State private var today = Date.now
     @State private var weekDate: Date?
+    @State private var selectedDate: Date?
+    @State private var showingCalendar = false
+    @State private var exporting = false
+    @State private var exportFailed = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -22,21 +26,23 @@ struct HistoryView: View {
                 )
             } else if !timer.records.isEmpty,
                 let week = SessionWeek(
-                    containing: weekDate ?? today, records: timer.records, now: today, calendar: calendar
+                    containing: selectedDate ?? weekDate ?? today, records: timer.records, now: today,
+                    calendar: calendar
                 ), let first = week.days.first, let last = week.days.last
             {
+                let selected = week.selectedDay(on: selectedDate, calendar: calendar)
                 HStack {
-                    Text((first.date..<last.date).formatted(.interval.month(.abbreviated).day().year()))
-                        .font(.headline)
+                    calendarButton(first.date..<last.date, selection: selected?.date)
                     Spacer()
                     navigation(for: week)
                 }
 
-                if week.sessionCount == 0 {
-                    ContentUnavailableView("No sessions this week", systemImage: "calendar")
+                if let selected {
+                    WeekDetails(
+                        week: week, selected: selected, today: today, goal: timer.sessions.dailyGoal,
+                        select: { selectedDate = $0 }, edit: timer.editSession)
                 } else {
-                    WeekDetails(week: week, goal: timer.sessions.dailyGoal, edit: timer.editSession)
-                        .id(first.date)
+                    ContentUnavailableView("No sessions this week", systemImage: "calendar")
                 }
             }
         }
@@ -48,23 +54,69 @@ struct HistoryView: View {
                     .keyboardShortcut("z")
                     .help("Undo last history change")
             }
+            HistoryShareButton(csv: HistoryCSV(records: timer.records, timeZone: calendar.timeZone)) {
+                exporting = true
+            }
+            .disabled(timer.records.isEmpty || timer.historyError != nil)
+            .help("Share or export all sessions")
+        }
+        .fileExporter(
+            isPresented: $exporting, item: HistoryCSV(records: timer.records, timeZone: calendar.timeZone),
+            contentTypes: [.commaSeparatedText], defaultFilename: HistoryCSV.filename
+        ) { result in
+            if case .failure = result { exportFailed = true }
+        }
+        .fileDialogMessage("Export all Focus and Break sessions as CSV")
+        .alert("Couldn’t export history", isPresented: $exportFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check the available disk space or choose a different save location.")
         }
         .onAppear { today = .now }
         .onDisappear { timer.clearHistoryUndo() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
     }
 
+    private func calendarButton(_ range: Range<Date>, selection: Date?) -> some View {
+        let title = range.formatted(.interval.month(.abbreviated).day().year())
+        return Button {
+            showingCalendar.toggle()
+        } label: {
+            HStack(spacing: 7) {
+                Label(title, systemImage: "calendar").font(.headline)
+                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityLabel("Go to date")
+        .accessibilityValue(title)
+        .help("Go to date")
+        .popover(isPresented: $showingCalendar, arrowEdge: .bottom) {
+            HistoryCalendar(selection: selection ?? min(range.upperBound, today), today: today, records: timer.records)
+            {
+                selectedDate = $0
+                showingCalendar = false
+            }
+        }
+    }
+
+    private func showWeek(_ date: Date?) {
+        selectedDate = nil
+        weekDate = date
+    }
+
     @ViewBuilder
     private func navigation(for week: SessionWeek) -> some View {
-        Button("This Week") { weekDate = nil }
+        Button("This Week") { showWeek(nil) }
             .disabled(week.next == nil)
         ControlGroup {
-            Button("Previous week", systemImage: "chevron.left") { weekDate = week.previous }
+            Button("Previous week", systemImage: "chevron.left") { showWeek(week.previous) }
                 .disabled(week.previous == nil)
                 .help("Previous week")
             Button("Next week", systemImage: "chevron.right") {
                 guard let next = week.next else { return }
-                weekDate = calendar.isDate(next, equalTo: today, toGranularity: .weekOfYear) ? nil : next
+                showWeek(calendar.isDate(next, equalTo: today, toGranularity: .weekOfYear) ? nil : next)
             }
             .disabled(week.next == nil)
             .help("Next week")
@@ -75,14 +127,13 @@ struct HistoryView: View {
 
 private struct WeekDetails: View {
     let week: SessionWeek
+    let selected: SessionWeek.Day
+    let today: Date
     let goal: Int64?
+    let select: (Date) -> Void
     let edit: (SessionWeek.Entry, TimerModel.HistoryAction) -> Void
-    @State private var selection: Date?
 
     var body: some View {
-        let selected =
-            week.days.first { $0.date == selection && !$0.sessions.isEmpty }
-            ?? week.days.last { !$0.sessions.isEmpty }
         let peak = week.days.map(\.seconds).max() ?? 0
 
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -104,14 +155,18 @@ private struct WeekDetails: View {
 
         HStack(spacing: 4) {
             ForEach(week.days, id: \.date) { day in
-                dayButton(day, peak: peak, selected: day.date == selected?.date)
+                dayButton(day, peak: peak, selected: day.date == selected.date)
             }
         }
 
-        if let selected {
-            dayHeader(selected)
-                .padding(.top, 4)
+        dayHeader(selected)
+            .padding(.top, 4)
 
+        if selected.sessions.isEmpty {
+            Text("No sessions on this day")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
             SessionList(sessions: selected.sessions, edit: edit)
                 .id(selected.date)
         }
@@ -163,7 +218,7 @@ private struct WeekDetails: View {
         let tile = RoundedRectangle(cornerRadius: 10)
         let date = Text(day.date, format: .dateTime.weekday(.wide).month().day())
         return Button {
-            selection = day.date
+            select(day.date)
         } label: {
             VStack(spacing: 6) {
                 Text(day.sessions.isEmpty ? "—" : TimerText.compact(day.seconds))
@@ -183,7 +238,7 @@ private struct WeekDetails: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(day.sessions.isEmpty)
+        .disabled(day.date > today)
         .overlay {
             if day.isToday {
                 tile.strokeBorder(SessionKind.focus.tint, lineWidth: 1)
