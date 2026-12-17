@@ -12,17 +12,19 @@ final class TimerModel {
         static let duration = "lastUsedMinutes"
         static let pausesDuringSleep = "pausesDuringSleep"
         static let notifications = "notificationsEnabled"
-        static let sound = "completionSound"
-        static let customSound = "customSoundName"
+        static let extraTimeEnabled = "extraTimeEnabled"
+        static let extraTimeMinutes = "extraTimeMinutes"
+        static let separateSounds = "separateCompletionSounds"
         static let menuBarTimeFormat = "menuBarTimeFormat"
         static let appearance = "appearance"
     }
 
     private static let maximumMinutes = SessionSettings.validMinutes.upperBound
+    static let extraTimeRange = SessionSettings.validMinutes
     private let defaults: UserDefaults
     private let store: SessionStore
     private let audio: CompletionAudio
-    private let playSound: (CompletionSound) throws -> Void
+    private let playSound: (CompletionSound, SoundSlot) throws -> Void
     let notifications = TimerNotifications()
 
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
@@ -75,26 +77,47 @@ final class TimerModel {
         didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
     }
     private(set) var notificationsEnabled: Bool
-    var completionSound: CompletionSound {
+    var extraTimeEnabled: Bool {
         didSet {
-            audio.stop()
-            soundMessage = nil
-            defaults.set(completionSound.rawValue, forKey: Key.sound)
+            guard oldValue != extraTimeEnabled else { return }
+            defaults.set(extraTimeEnabled, forKey: Key.extraTimeEnabled)
+            notifications.refreshCategories()
         }
     }
-    private(set) var customSoundName: String?
+    var extraTimeMinutes: Int {
+        didSet {
+            guard Self.extraTimeRange.contains(extraTimeMinutes) else {
+                extraTimeMinutes = oldValue
+                return
+            }
+            guard oldValue != extraTimeMinutes else { return }
+            defaults.set(extraTimeMinutes, forKey: Key.extraTimeMinutes)
+            notifications.refreshCategories()
+        }
+    }
+    private var soundChoices: [SoundSlot: CompletionSound]
+    private(set) var customSoundNames: [SoundSlot: String]
+    var separateSounds: Bool {
+        didSet {
+            guard oldValue != separateSounds else { return }
+            audio.stop()
+            soundMessage = nil
+            if separateSounds { seedSeparateSounds() }
+            defaults.set(separateSounds, forKey: Key.separateSounds)
+        }
+    }
     private(set) var soundMessage: String?
-    var isPlayingSound: Bool { audio.isPlaying }
+    var playingSound: SoundSlot? { audio.playingSlot }
     private(set) var requestingNotificationPermission = false
     private(set) var notificationMessage: String?
 
     init(
         defaults: UserDefaults = .standard, store: SessionStore = .init(),
-        playSound: ((CompletionSound) throws -> Void)? = nil
+        playSound: ((CompletionSound, SoundSlot) throws -> Void)? = nil
     ) {
         self.defaults = defaults
         self.store = store
-        let audio = CompletionAudio(customFile: store.url.deletingLastPathComponent().appending(path: "CustomSound"))
+        let audio = CompletionAudio(directory: store.url.deletingLastPathComponent())
         self.audio = audio
         self.playSound = playSound ?? audio.play
 
@@ -106,15 +129,24 @@ final class TimerModel {
         pausesDuringSleep = defaults.object(forKey: Key.pausesDuringSleep) as? Bool ?? true
         let alerts = defaults.bool(forKey: Key.notifications)
         notificationsEnabled = alerts
-        customSoundName = defaults.string(forKey: Key.customSound)
-        // v0.0.3 coupled sound to notifications. Carry that choice over once.
-        if let saved = defaults.string(forKey: Key.sound).flatMap(CompletionSound.init(rawValue:)) {
-            completionSound = saved
-        } else {
-            let initial: CompletionSound = alerts ? .notification : .off
-            completionSound = initial
-            defaults.set(initial.rawValue, forKey: Key.sound)
+        extraTimeEnabled = defaults.object(forKey: Key.extraTimeEnabled) as? Bool ?? true
+        let extraMinutes = defaults.integer(forKey: Key.extraTimeMinutes)
+        extraTimeMinutes = Self.extraTimeRange.contains(extraMinutes) ? extraMinutes : 5
+        separateSounds = defaults.bool(forKey: Key.separateSounds)
+        var choices: [SoundSlot: CompletionSound] = [:]
+        var names: [SoundSlot: String] = [:]
+        for slot in SoundSlot.allCases {
+            choices[slot] = defaults.string(forKey: slot.soundKey).flatMap(CompletionSound.init(rawValue:))
+            names[slot] = defaults.string(forKey: slot.customNameKey)
         }
+        // v0.0.3 coupled sound to notifications. Carry that choice over once.
+        if choices[.shared] == nil {
+            let initial: CompletionSound = alerts ? .notification : .off
+            choices[.shared] = initial
+            defaults.set(initial.rawValue, forKey: SoundSlot.shared.soundKey)
+        }
+        soundChoices = choices
+        customSoundNames = names
         menuBarTimeFormat =
             defaults.string(forKey: Key.menuBarTimeFormat).flatMap(MenuBarTimeFormat.init(rawValue:)) ?? .standard
         appearance = defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init(rawValue:)) ?? .system
@@ -195,6 +227,19 @@ final class TimerModel {
         start()
     }
 
+    func addExtraTime(from notificationID: String, category: String, at now: ClockReading = .init()) {
+        guard extraTimeEnabled, let record = completedSession(for: notificationID),
+            category == TimerNotifications.category(for: record.kind).identifier,
+            record.scheduledSeconds > 0,
+            record.scheduledSeconds <= Int64((Self.maximumMinutes - extraTimeMinutes) * 60)
+        else { return }
+        // Keep the completed portion in history and on disk until the continuation ends.
+        selectSession(record.kind)
+        let extended = TimerRun(
+            extending: record, by: .seconds(extraTimeMinutes * 60), pausesDuringSleep: pausesDuringSleep, at: now)
+        begin(extended, at: now)
+    }
+
     private func completedSession(for notificationID: String) -> SessionRecord? {
         guard run == nil, let record = records.last, record.completed,
             record.notificationID == notificationID
@@ -203,10 +248,14 @@ final class TimerModel {
     }
 
     private func begin(_ kind: SessionKind, duration: Duration, at now: ClockReading) {
+        begin(TimerRun(duration: duration, pausesDuringSleep: pausesDuringSleep, at: now, kind: kind), at: now)
+    }
+
+    private func begin(_ session: TimerRun, at now: ClockReading) {
         if notificationsEnabled, let previous = records.last { notifications.clear(previous) }
         lastCompletion = nil
         pauseReasons.remove(.manual)
-        run = TimerRun(duration: duration, pausesDuringSleep: pausesDuringSleep, at: now, kind: kind)
+        run = session
         applyPauseState(at: now)
     }
 
@@ -223,8 +272,8 @@ final class TimerModel {
     }
 
     func canExtend(by minutes: Int) -> Bool {
-        guard let run, minutes > 0 else { return false }
-        return minutes <= Self.maximumMinutes - Int(run.duration.components.seconds / 60)
+        guard let run, SessionSettings.validMinutes.contains(minutes) else { return false }
+        return run.duration <= .seconds((Self.maximumMinutes - minutes) * 60)
     }
 
     func extend(by minutes: Int, at now: ClockReading = .init()) {
@@ -315,30 +364,61 @@ final class TimerModel {
         }
     }
 
-    func selectSound(_ sound: CompletionSound) async {
+    func sound(for slot: SoundSlot) -> CompletionSound {
+        soundChoices[slot] ?? .off
+    }
+
+    private func seedSeparateSounds() {
+        let shared = sound(for: .shared)
+        for slot in [SoundSlot.focus, .rest] where soundChoices[slot] == nil {
+            do {
+                if shared == .custom {
+                    try audio.copySharedFile(to: slot)
+                    saveCustomName(customSoundNames[.shared] ?? shared.rawValue, for: slot)
+                }
+                saveSound(shared, for: slot)
+            } catch {
+                saveSound(.off, for: slot)
+                soundMessage = "Couldn’t copy the shared sound. Choose a new sound."
+            }
+        }
+    }
+
+    private func saveSound(_ sound: CompletionSound, for slot: SoundSlot) {
+        if audio.playingSlot == slot { audio.stop() }
+        soundChoices[slot] = sound
+        defaults.set(sound.rawValue, forKey: slot.soundKey)
+    }
+
+    func selectSound(_ sound: CompletionSound, for slot: SoundSlot) async {
         guard !requestingNotificationPermission else { return }
         if sound == .notification {
             guard await requestNotificationAccess(forSound: true) else { return }
         }
-        completionSound = sound
+        soundMessage = nil
+        saveSound(sound, for: slot)
     }
 
-    func importSound(from source: URL) async throws {
-        try await CompletionAudio.importFile(from: source, to: audio.customFile)
-        customSoundName = source.lastPathComponent
-        defaults.set(customSoundName, forKey: Key.customSound)
-        completionSound = .custom
+    private func saveCustomName(_ name: String, for slot: SoundSlot) {
+        customSoundNames[slot] = name
+        defaults.set(name, forKey: slot.customNameKey)
     }
 
-    func previewSound() async {
-        if audio.isPlaying {
+    func importSound(from source: URL, for slot: SoundSlot) async throws {
+        try await CompletionAudio.importFile(from: source, to: audio.customFile(for: slot))
+        soundMessage = nil
+        saveCustomName(source.lastPathComponent, for: slot)
+        saveSound(.custom, for: slot)
+    }
+
+    func previewSound(for slot: SoundSlot) async {
+        if audio.playingSlot == slot {
             audio.stop()
             return
         }
-        guard completionSound == .notification else {
-            playLocalSound()
-            return
-        }
+        let choice = sound(for: slot)
+        playLocalSound(choice, for: slot)
+        guard choice == .notification else { return }
         guard await requestNotificationAccess(forSound: true) else { return }
         do {
             try await notifications.send(TimerNotifications.soundOnly(identifier: "sound-preview"))
@@ -348,10 +428,14 @@ final class TimerModel {
         }
     }
 
-    private func playLocalSound() {
-        guard completionSound != .off, completionSound != .notification else { return }
+    private func playLocalSound(_ choice: CompletionSound, for slot: SoundSlot) {
+        guard choice != .off else { return }
+        if choice == .notification {
+            audio.stop()
+            return
+        }
         do {
-            try playSound(completionSound)
+            try playSound(choice, slot)
             soundMessage = nil
         } catch {
             soundMessage = "Couldn’t play the selected sound."
@@ -389,13 +473,15 @@ final class TimerModel {
     private func endRun(completed: Bool, at now: ClockReading, endedAt: Date) {
         guard let run else { return }
 
-        let elapsed = completed ? run.duration : run.elapsed(at: now)
+        let completed = completed || run.remaining(at: now) == .zero
+        let scheduled = TimerText.roundedUpSeconds(run.duration)
         let record = SessionRecord(
             endedAt: endedAt,
-            scheduledSeconds: run.duration.components.seconds,
-            elapsedSeconds: elapsed.components.seconds,
+            scheduledSeconds: scheduled,
+            elapsedSeconds: completed ? scheduled : run.elapsed(at: now).components.seconds,
             kind: run.kind
         )
+        if let previous = run.continuing, records.last == previous { records.removeLast() }
         records.append(record)
 
         self.run = nil
@@ -406,9 +492,11 @@ final class TimerModel {
 
         if completed {
             completionCount += 1
-            playLocalSound()
-            if notificationsEnabled || completionSound == .notification {
-                sendCompletionNotification(for: record)
+            let slot = SoundSlot.forSession(record.kind, separate: separateSounds)
+            let choice = sound(for: slot)
+            playLocalSound(choice, for: slot)
+            if notificationsEnabled || choice == .notification {
+                sendCompletionNotification(for: record, defaultSound: choice == .notification)
             }
         }
     }
@@ -421,7 +509,10 @@ final class TimerModel {
         case .delete: updated.remove(at: entry.index)
         }
         guard save(updated) else { return }
-        if entry.index == records.indices.last { notifications.clear(entry.record) }
+        if entry.index == records.indices.last {
+            notifications.clear(entry.record)
+            run?.separateContinuation()
+        }
         records = updated
         historyEdits.append((entry, action))
     }
@@ -470,14 +561,14 @@ final class TimerModel {
         }
     }
 
-    private func sendCompletionNotification(for record: SessionRecord) {
+    private func sendCompletionNotification(for record: SessionRecord, defaultSound: Bool) {
         Task { [weak self] in
             do {
                 guard let self, self.repeatableSession == record else { return }
                 if self.notificationsEnabled {
                     try await self.notifications.send(
-                        TimerNotifications.request(for: record, defaultSound: self.completionSound == .notification))
-                } else if self.completionSound == .notification {
+                        TimerNotifications.request(for: record, defaultSound: defaultSound))
+                } else if defaultSound {
                     try await self.notifications.send(TimerNotifications.soundOnly(identifier: record.notificationID))
                 }
             } catch {

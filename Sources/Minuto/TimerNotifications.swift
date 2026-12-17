@@ -32,21 +32,37 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
         let center = UNUserNotificationCenter.current()
         self.center = center
         center.delegate = self
-        center.setNotificationCategories([Self.focusCategory, Self.breakCategory])
+        refreshCategories()
     }
 
-    static func category(for kind: SessionKind) -> UNNotificationCategory {
-        switch kind {
-        case .focus: focusCategory
-        case .rest: breakCategory
-        }
+    func refreshCategories() {
+        guard let timer, let center else { return }
+        let minutes = timer.extraTimeEnabled ? timer.extraTimeMinutes : nil
+        center.setNotificationCategories([
+            Self.category(for: .focus, extraMinutes: minutes),
+            Self.category(for: .rest, extraMinutes: minutes),
+        ])
+    }
+
+    static func extraTimeAction(_ minutes: Int) -> String { "extra-time.\(minutes)" }
+
+    static func category(for kind: SessionKind, extraMinutes: Int? = nil) -> UNNotificationCategory {
+        let base = kind.isBreak ? breakCategory : focusCategory
+        guard let minutes = extraMinutes else { return base }
+        // Include the advertised minutes in the identifier so an older banner
+        // can never start a different amount of time after a settings change.
+        let extra = UNNotificationAction(
+            identifier: extraTimeAction(minutes), title: "+\(minutes) min", options: [.authenticationRequired])
+        var actions = base.actions
+        actions.insert(extra, at: 1)
+        return UNNotificationCategory(identifier: base.identifier, actions: actions, intentIdentifiers: [])
     }
 
     static func request(for record: SessionRecord, defaultSound: Bool = false) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "\(record.kind.title) complete"
         content.body = Duration.seconds(record.scheduledSeconds)
-            .formatted(.units(allowed: [.hours, .minutes], width: .wide))
+            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
         content.categoryIdentifier = category(for: record.kind).identifier
         if defaultSound { content.sound = .default }
         return UNNotificationRequest(identifier: record.notificationID, content: content, trigger: nil)
@@ -86,10 +102,20 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let request = response.notification.request
-        switch response.actionIdentifier {
-        case Self.restartAction: await timer?.restart(from: request.identifier)
-        case Self.cycleAction:
-            await timer?.continueCycle(from: request.identifier, category: request.content.categoryIdentifier)
+        await timer?.handleNotification(
+            response.actionIdentifier, from: request.identifier, category: request.content.categoryIdentifier)
+    }
+}
+
+extension TimerModel {
+    func handleNotification(
+        _ action: String, from notificationID: String, category: String, at now: ClockReading = .init()
+    ) {
+        switch action {
+        case TimerNotifications.restartAction: restart(from: notificationID)
+        case TimerNotifications.cycleAction: continueCycle(from: notificationID, category: category)
+        case TimerNotifications.extraTimeAction(extraTimeMinutes):
+            addExtraTime(from: notificationID, category: category, at: now)
         default: break
         }
     }

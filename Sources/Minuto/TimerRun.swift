@@ -45,12 +45,26 @@ struct TimerRun: Equatable, Sendable {
 
     let kind: SessionKind
     private(set) var duration: Duration
+    private(set) var continuing: SessionRecord?
     private var state: State
 
     init(duration: Duration, pausesDuringSleep: Bool, at now: ClockReading, kind: SessionKind = .focus) {
         self.kind = kind
         self.duration = duration
         state = .running(TimerDeadline(after: duration, pausesDuringSleep: pausesDuringSleep, at: now))
+    }
+
+    init(extending record: SessionRecord, by extra: Duration, pausesDuringSleep: Bool, at now: ClockReading) {
+        self.init(duration: extra, pausesDuringSleep: pausesDuringSleep, at: now, kind: record.kind)
+        duration += .seconds(record.elapsedSeconds)
+        continuing = record
+    }
+
+    // An explicit edit or deletion of the original must survive the end of the extra time.
+    mutating func separateContinuation() {
+        guard let continuing else { return }
+        duration -= .seconds(continuing.elapsedSeconds)
+        self.continuing = nil
     }
 
     var deadline: TimerDeadline? {

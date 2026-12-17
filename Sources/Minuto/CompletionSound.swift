@@ -1,6 +1,21 @@
 import AppKit
 import Observation
 
+enum SoundSlot: String, CaseIterable {
+    // The empty suffix keeps the original shared preferences and imported file in place.
+    case shared = ""
+    case focus = "Focus"
+    case rest = "Break"
+
+    var soundKey: String { "completionSound" + rawValue }
+    var customNameKey: String { "customSoundName" + rawValue }
+
+    static func forSession(_ kind: SessionKind, separate: Bool) -> Self {
+        guard separate else { return .shared }
+        return kind.isBreak ? .rest : .focus
+    }
+}
+
 enum CompletionSound: String, CaseIterable {
     case off = "Off"
     case notification = "Default notification"
@@ -32,30 +47,39 @@ enum CompletionSound: String, CaseIterable {
 @MainActor
 @Observable
 final class CompletionAudio: NSObject, NSSoundDelegate {
-    let customFile: URL
+    private let directory: URL
     private let resources: URL?
-    private var current: NSSound?
-    var isPlaying: Bool { current != nil }
+    private var current: (sound: NSSound, slot: SoundSlot)?
+    var playingSlot: SoundSlot? { current?.slot }
 
-    init(customFile: URL, resources: URL? = Bundle.main.resourceURL) {
-        self.customFile = customFile
+    init(directory: URL, resources: URL? = Bundle.main.resourceURL) {
+        self.directory = directory
         self.resources = resources
     }
 
+    func customFile(for slot: SoundSlot) -> URL {
+        directory.appending(path: "CustomSound" + slot.rawValue)
+    }
+
+    func copySharedFile(to slot: SoundSlot) throws {
+        // Imports replace files atomically, so a link keeps the original audio without duplicating it.
+        try FileManager.default.linkItem(at: customFile(for: .shared), to: customFile(for: slot))
+    }
+
     func stop() {
-        current?.delegate = nil
-        current?.stop()
+        current?.sound.delegate = nil
+        current?.sound.stop()
         current = nil
     }
 
     func sound(_ sound: NSSound, didFinishPlaying success: Bool) {
-        if current === sound, !sound.isPlaying {
+        if current?.sound === sound, !sound.isPlaying {
             sound.delegate = nil
             current = nil
         }
     }
 
-    func play(_ choice: CompletionSound) throws {
+    func play(_ choice: CompletionSound, for slot: SoundSlot) throws {
         stop()
         switch choice {
         case .off, .notification:
@@ -63,9 +87,9 @@ final class CompletionAudio: NSObject, NSSoundDelegate {
         case .system:
             NSSound.beep()
         default:
-            guard let sound = load(choice) else { throw CocoaError(.fileReadCorruptFile) }
+            guard let sound = load(choice, for: slot) else { throw CocoaError(.fileReadCorruptFile) }
             sound.delegate = self
-            current = sound
+            current = (sound, slot)
             guard sound.play() else {
                 stop()
                 throw CocoaError(.fileReadCorruptFile)
@@ -73,8 +97,8 @@ final class CompletionAudio: NSObject, NSSoundDelegate {
         }
     }
 
-    func load(_ choice: CompletionSound) -> NSSound? {
-        if choice == .custom { return NSSound(contentsOf: customFile, byReference: true) }
+    func load(_ choice: CompletionSound, for slot: SoundSlot) -> NSSound? {
+        if choice == .custom { return NSSound(contentsOf: customFile(for: slot), byReference: true) }
         if CompletionSound.originals.contains(choice) {
             guard let file = resources?.appending(path: "Sounds/\(choice.rawValue).wav") else { return nil }
             return NSSound(contentsOf: file, byReference: true)
@@ -82,7 +106,7 @@ final class CompletionAudio: NSObject, NSSoundDelegate {
         return NSSound(named: NSSound.Name(choice.rawValue))
     }
 
-    // Keep one local copy so moving the source or disconnecting its drive doesn't mute the timer.
+    // Keep a local copy so moving the source or disconnecting its drive doesn't mute the timer.
     @concurrent
     static func importFile(from source: URL, to destination: URL) async throws {
         let scoped = source.startAccessingSecurityScopedResource()

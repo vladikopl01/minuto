@@ -65,8 +65,28 @@ struct SettingsView: View {
                 }
                 .disabled(timer.requestingNotificationPermission)
 
-                CompletionSoundSetting(timer: timer)
+                if timer.notificationsEnabled {
+                    Toggle("Offer extra time", isOn: $timer.extraTimeEnabled)
+                    if timer.extraTimeEnabled {
+                        MinuteSetting(
+                            title: "Extra time", value: $timer.extraTimeMinutes, range: TimerModel.extraTimeRange)
+                    }
+                }
             }
+
+            Section {
+                Toggle("Separate Focus and Break sounds", isOn: $timer.separateSounds)
+                if timer.separateSounds {
+                    CompletionSoundSetting(timer: timer, slot: .focus)
+                    CompletionSoundSetting(timer: timer, slot: .rest)
+                } else {
+                    CompletionSoundSetting(timer: timer, slot: .shared)
+                }
+                if let message = timer.soundMessage {
+                    Text(message).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(timer.requestingNotificationPermission)
         }
         .toggleStyle(.switch)
         .onAppear { login.refresh() }
@@ -115,21 +135,26 @@ struct SettingsView: View {
 
 private struct CompletionSoundSetting: View {
     let timer: TimerModel
+    let slot: SoundSlot
     @State private var choosingFile = false
     @State private var importing = false
     @State private var importError = false
 
+    private var label: String { slot == .shared ? "Completion sound" : "\(slot.rawValue) sound" }
+    private var choice: CompletionSound { timer.sound(for: slot) }
+
     var body: some View {
-        LabeledContent {
-            let playing = timer.isPlayingSound
-            Button(playing ? "Stop sound" : "Preview sound", systemImage: playing ? "stop.fill" : "speaker.wave.2") {
-                Task { await timer.previewSound() }
+        LabeledContent(label) {
+            let playing = timer.playingSound == slot
+            let action = playing ? "Stop" : "Preview"
+            Button("\(action) \(label)", systemImage: playing ? "stop.fill" : "speaker.wave.2") {
+                Task { await timer.previewSound(for: slot) }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .frame(width: 24, height: 24)
-            .disabled(timer.completionSound == .off)
-            .help(playing ? "Stop sound" : "Preview sound")
+            .disabled(choice == .off)
+            .help("\(action) \(label)")
 
             Menu {
                 sounds(CompletionSound.standard)
@@ -140,32 +165,25 @@ private struct CompletionSoundSetting: View {
                     sounds(CompletionSound.macAlerts)
                 }
                 Divider()
-                if timer.customSoundName != nil { sounds([.custom]) }
+                if timer.customSoundNames[slot] != nil { sounds([.custom]) }
                 Button("Choose audio file…") { choosingFile = true }
             } label: {
-                Text(title(for: timer.completionSound))
+                Text(title(for: choice))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: 165, alignment: .leading)
             }
-            .help(title(for: timer.completionSound))
-            .accessibilityLabel("Completion sound")
-            .accessibilityValue(title(for: timer.completionSound))
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Completion sound")
-                if let message = timer.soundMessage {
-                    Text(message).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
+            .help(title(for: choice))
+            .accessibilityLabel(label)
+            .accessibilityValue(title(for: choice))
         }
-        .disabled(importing || timer.requestingNotificationPermission)
+        .disabled(importing)
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio]) { result in
             Task {
                 importing = true
                 defer { importing = false }
                 do {
-                    try await timer.importSound(from: result.get())
+                    try await timer.importSound(from: result.get(), for: slot)
                 } catch {
                     importError = true
                 }
@@ -179,7 +197,7 @@ private struct CompletionSoundSetting: View {
     }
 
     private func title(for sound: CompletionSound) -> String {
-        sound == .custom ? timer.customSoundName ?? sound.rawValue : sound.rawValue
+        sound == .custom ? timer.customSoundNames[slot] ?? sound.rawValue : sound.rawValue
     }
 
     private func sounds(_ options: [CompletionSound]) -> some View {
@@ -187,9 +205,9 @@ private struct CompletionSoundSetting: View {
             Toggle(
                 title(for: sound),
                 isOn: Binding(
-                    get: { timer.completionSound == sound },
+                    get: { choice == sound },
                     set: { selected in
-                        if selected { Task { await timer.selectSound(sound) } }
+                        if selected { Task { await timer.selectSound(sound, for: slot) } }
                     }
                 )
             )
@@ -209,7 +227,8 @@ private struct SessionSettingsView: View {
             Section {
                 Toggle("Daily focus goal", isOn: $settings.goalEnabled)
                 if settings.goalEnabled {
-                    MinuteSetting(title: "Daily goal", value: $settings.goalMinutes)
+                    MinuteSetting(
+                        title: "Daily goal", value: $settings.goalMinutes, range: SessionSettings.validMinutes)
                 }
             }
         }
@@ -284,20 +303,26 @@ private struct SavedTimersSection: View {
     }
 }
 
-private struct MinuteSetting: View {
+struct MinuteSetting: View {
     let title: LocalizedStringKey
     @Binding var value: Int
+    let range: ClosedRange<Int>
 
     var body: some View {
         LabeledContent(title) {
-            TextField(title, value: validValue, format: .number.grouping(.never))
-                .labelsHidden()
-                .multilineTextAlignment(.trailing)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 68)
-            Text("min").foregroundStyle(.secondary)
-            Stepper(title, value: $value, in: SessionSettings.validMinutes)
-                .labelsHidden()
+            HStack(spacing: 8) {
+                TextField(title, value: validValue, format: .number.grouping(.never))
+                    .labelsHidden()
+                    .lineLimit(1)
+                    .multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 68)
+                Text("min").foregroundStyle(.secondary)
+                Stepper(title, value: $value, in: range)
+                    .labelsHidden()
+            }
+            .fixedSize()
         }
     }
 
@@ -305,7 +330,7 @@ private struct MinuteSetting: View {
         Binding(
             get: { value },
             set: { minutes in
-                if SessionSettings.validMinutes.contains(minutes) { value = minutes }
+                if range.contains(minutes) { value = minutes }
             })
     }
 }

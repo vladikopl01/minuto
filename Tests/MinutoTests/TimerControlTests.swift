@@ -534,13 +534,13 @@ final class TimerControlTests {
         #expect(timer.run == nil)
     }
 
-    @Test func completionSoundPlaysOnceWithoutNotificationsAndCanBeMuted() throws {
+    @Test func completionSoundPlaysOnceWithoutNotificationsAndCanBeMuted() async throws {
         var played: [CompletionSound] = []
-        let model = TimerModel(defaults: defaults, store: store, playSound: { played.append($0) })
+        let model = TimerModel(defaults: defaults, store: store, playSound: { sound, _ in played.append(sound) })
         #expect(!model.notificationsEnabled)
-        #expect(model.completionSound == .off)
-        model.completionSound = .ping
-        #expect(TimerModel(defaults: defaults, store: store).completionSound == .ping)
+        #expect(model.sound(for: .shared) == .off)
+        await model.selectSound(.ping, for: .shared)
+        #expect(TimerModel(defaults: defaults, store: store).sound(for: .shared) == .ping)
         let start = ClockReading()
         let end = ClockReading(awake: start.awake.advanced(by: .seconds(60)))
         model.durationInput = "1"
@@ -552,7 +552,7 @@ final class TimerControlTests {
         let record = try #require(model.records.last)
         #expect(TimerNotifications.request(for: record).content.sound == nil)
         #expect(played == [.ping])
-        model.completionSound = .off
+        await model.selectSound(.off, for: .shared)
         model.durationInput = "1"
         model.start(at: start)
         model.extend(by: 5, at: end)
@@ -564,12 +564,12 @@ final class TimerControlTests {
         defaults.removeObject(forKey: "completionSound")
         defaults.set(true, forKey: "notificationsEnabled")
         let upgraded = TimerModel(defaults: defaults, store: store)
-        #expect(upgraded.completionSound == .notification)
+        #expect(upgraded.sound(for: .shared) == .notification)
         await upgraded.setNotificationsEnabled(false)
-        #expect(TimerModel(defaults: defaults, store: store).completionSound == .notification)
-        upgraded.completionSound = .off
+        #expect(TimerModel(defaults: defaults, store: store).sound(for: .shared) == .notification)
+        await upgraded.selectSound(.off, for: .shared)
         defaults.set(true, forKey: "notificationsEnabled")
-        #expect(TimerModel(defaults: defaults, store: store).completionSound == .off)
+        #expect(TimerModel(defaults: defaults, store: store).sound(for: .shared) == .off)
     }
 
     @Test func historyCorrectionsRecalculateTotalsAndUndoPreservesNewSessions() throws {
