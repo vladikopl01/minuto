@@ -32,9 +32,12 @@ func menuBarDigitsHaveEqualWidthsAcrossFormats(scale: CGFloat) throws {
 @Test(arguments: [1, 2])
 func pausingPreservesMenuBarSizeAndTint(scale: CGFloat) throws {
     let running = try #require(TimerMenuBarLabel.countdownImage(icon: .relay, time: "59:52", scale: scale))
+    let resting = try #require(TimerMenuBarLabel.countdownImage(icon: .rest, time: "59:52", scale: scale))
     let paused = try #require(TimerMenuBarLabel.countdownImage(icon: .pause, time: "59:52", scale: scale))
     #expect(running.size == paused.size)
+    #expect(resting.size == paused.size)
     #expect(running.isTemplate)
+    #expect(resting.isTemplate)
     #expect(paused.isTemplate)
 }
 

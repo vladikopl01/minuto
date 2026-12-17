@@ -79,18 +79,28 @@ struct TimerMenuBarLabel: View {
         .accessibilityLabel(timer.menuAccessibilityLabel)
     }
 
-    // MenuBarExtra strips digit styling from its native text title.
+    // MenuBarExtra strips digit styling from its title. Draw a template directly
+    // so Clock mode doesn't need a SwiftUI layout and ImageRenderer every second.
     static func countdownImage(icon: MenuBarIcon, time: String, scale: CGFloat) -> NSImage? {
-        let label = HStack(spacing: 4) {
-            icon.image.frame(width: MenuBarIcon.size.width)
-            Text(verbatim: time).monospacedDigit()
+        guard let symbol = icon.mask else { return nil }
+        let label = NSAttributedString(
+            string: time,
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+                .foregroundColor: NSColor.black,
+            ])
+        let textSize = label.size()
+        let textX = MenuBarIcon.size.width + 4
+        let size = CGSize(
+            width: textX + ceil(textSize.width * scale) / scale, height: max(MenuBarIcon.size.height, textSize.height))
+        let image = NSImage(size: size, flipped: false) { rect in
+            let origin = CGPoint(
+                x: (MenuBarIcon.size.width - symbol.size.width) / 2, y: rect.midY - symbol.size.height / 2)
+            symbol.draw(in: CGRect(origin: origin, size: symbol.size))
+            label.draw(at: CGPoint(x: textX, y: rect.midY - textSize.height / 2))
+            return true
         }
-        // Render an opaque mask so the menu bar applies its tint only once.
-        .foregroundStyle(.black)
-        let renderer = ImageRenderer(content: label)
-        renderer.scale = scale
-        let image = renderer.nsImage
-        image?.isTemplate = true
+        image.isTemplate = true
         return image
     }
 }

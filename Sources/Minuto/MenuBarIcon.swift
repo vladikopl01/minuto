@@ -1,17 +1,21 @@
 import SwiftUI
 
-enum MenuBarIcon {
-    case relay, pause, bell, rest
+enum MenuBarIcon: String {
+    case relay
+    case pause = "pause.fill"
+    case bell = "bell.fill"
+    case rest = "cup.and.saucer.fill"
 
     static let size = CGSize(width: 16, height: 16)
 
     @MainActor var image: Image {
-        switch self {
-        case .relay: Image(nsImage: Self.relayTemplate)
-        case .pause: Image(systemName: "pause.fill")
-        case .bell: Image(systemName: "bell.fill")
-        case .rest: Image(systemName: "cup.and.saucer.fill")
-        }
+        self == .relay ? Image(nsImage: Self.relayTemplate) : Image(systemName: rawValue)
+    }
+
+    @MainActor var mask: NSImage? {
+        if self == .relay { return Self.relayTemplate }
+        return NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: NSFont.systemFontSize, weight: .regular))
     }
 
     // Keep the dot separate from the ring and hands at menu bar sizes.
