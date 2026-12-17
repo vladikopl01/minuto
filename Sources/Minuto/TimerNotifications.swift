@@ -42,18 +42,25 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    static func request(for record: SessionRecord) -> UNNotificationRequest {
+    static func request(for record: SessionRecord, defaultSound: Bool = false) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "\(record.kind.title) complete"
         content.body = Duration.seconds(record.scheduledSeconds)
             .formatted(.units(allowed: [.hours, .minutes], width: .wide))
         content.categoryIdentifier = category(for: record.kind).identifier
-        content.sound = .default
+        if defaultSound { content.sound = .default }
         return UNNotificationRequest(identifier: record.notificationID, content: content, trigger: nil)
     }
 
-    func send(for record: SessionRecord) async throws {
-        try await center?.add(Self.request(for: record))
+    // Let macOS play its notification tone without creating a visible banner.
+    static func soundOnly(identifier: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.sound = .default
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    func send(_ request: UNNotificationRequest) async throws {
+        try await center?.add(request)
     }
 
     func clear(_ record: SessionRecord) {
@@ -64,7 +71,14 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        Self.presentationOptions(for: notification.request.content)
+    }
+
+    nonisolated static func presentationOptions(for content: UNNotificationContent) -> UNNotificationPresentationOptions
+    {
+        var options: UNNotificationPresentationOptions = content.title.isEmpty ? [] : .banner
+        if content.sound != nil { options.insert(.sound) }
+        return options
     }
 
     nonisolated func userNotificationCenter(

@@ -12,6 +12,8 @@ final class TimerModel {
         static let duration = "lastUsedMinutes"
         static let pausesDuringSleep = "pausesDuringSleep"
         static let notifications = "notificationsEnabled"
+        static let sound = "completionSound"
+        static let customSound = "customSoundName"
         static let menuBarTimeFormat = "menuBarTimeFormat"
         static let appearance = "appearance"
     }
@@ -19,6 +21,8 @@ final class TimerModel {
     private static let maximumMinutes = SessionSettings.validMinutes.upperBound
     private let defaults: UserDefaults
     private let store: SessionStore
+    private let audio: CompletionAudio
+    private let playSound: (CompletionSound) throws -> Void
     let notifications = TimerNotifications()
 
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
@@ -71,12 +75,28 @@ final class TimerModel {
         didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
     }
     private(set) var notificationsEnabled: Bool
+    var completionSound: CompletionSound {
+        didSet {
+            audio.stop()
+            soundMessage = nil
+            defaults.set(completionSound.rawValue, forKey: Key.sound)
+        }
+    }
+    private(set) var customSoundName: String?
+    private(set) var soundMessage: String?
+    var isPlayingSound: Bool { audio.isPlaying }
     private(set) var requestingNotificationPermission = false
     private(set) var notificationMessage: String?
 
-    init(defaults: UserDefaults = .standard, store: SessionStore = .init()) {
+    init(
+        defaults: UserDefaults = .standard, store: SessionStore = .init(),
+        playSound: ((CompletionSound) throws -> Void)? = nil
+    ) {
         self.defaults = defaults
         self.store = store
+        let audio = CompletionAudio(customFile: store.url.deletingLastPathComponent().appending(path: "CustomSound"))
+        self.audio = audio
+        self.playSound = playSound ?? audio.play
 
         let savedMinutes = defaults.integer(forKey: Key.duration)
         let initialMinutes = (1...Self.maximumMinutes).contains(savedMinutes) ? savedMinutes : 30
@@ -84,7 +104,17 @@ final class TimerModel {
         sessions = settings
         durationInput = String(settings.focusMinutes)
         pausesDuringSleep = defaults.object(forKey: Key.pausesDuringSleep) as? Bool ?? true
-        notificationsEnabled = defaults.bool(forKey: Key.notifications)
+        let alerts = defaults.bool(forKey: Key.notifications)
+        notificationsEnabled = alerts
+        customSoundName = defaults.string(forKey: Key.customSound)
+        // v0.0.3 coupled sound to notifications. Carry that choice over once.
+        if let saved = defaults.string(forKey: Key.sound).flatMap(CompletionSound.init(rawValue:)) {
+            completionSound = saved
+        } else {
+            let initial: CompletionSound = alerts ? .notification : .off
+            completionSound = initial
+            defaults.set(initial.rawValue, forKey: Key.sound)
+        }
         menuBarTimeFormat =
             defaults.string(forKey: Key.menuBarTimeFormat).flatMap(MenuBarTimeFormat.init(rawValue:)) ?? .standard
         appearance = defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init(rawValue:)) ?? .system
@@ -255,26 +285,77 @@ final class TimerModel {
     func setNotificationsEnabled(_ value: Bool) async {
         guard !requestingNotificationPermission else { return }
         notificationMessage = nil
-
         if value {
-            requestingNotificationPermission = true
-            defer { requestingNotificationPermission = false }
-
-            do {
-                notificationsEnabled = try await UNUserNotificationCenter.current()
-                    .requestAuthorization(options: [.alert, .sound])
-                if !notificationsEnabled {
-                    notificationMessage = "Allow Minuto in macOS Notification settings."
-                }
-            } catch {
-                notificationMessage = "Couldn’t request notification permission."
-            }
+            notificationsEnabled = await requestNotificationAccess(forSound: false)
         } else {
             notificationsEnabled = false
             if let previous = records.last { notifications.clear(previous) }
         }
-
         defaults.set(notificationsEnabled, forKey: Key.notifications)
+    }
+
+    private func requestNotificationAccess(forSound: Bool) async -> Bool {
+        requestingNotificationPermission = true
+        defer { requestingNotificationPermission = false }
+        notificationMessage = nil
+        do {
+            let center = UNUserNotificationCenter.current()
+            guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                notificationMessage = "Allow Minuto in macOS Notification settings."
+                return false
+            }
+            if forSound, await center.notificationSettings().soundSetting == .disabled {
+                soundMessage = "Allow notification sounds for Minuto in System Settings."
+                return false
+            }
+            return true
+        } catch {
+            notificationMessage = "Couldn’t request notification permission."
+            return false
+        }
+    }
+
+    func selectSound(_ sound: CompletionSound) async {
+        guard !requestingNotificationPermission else { return }
+        if sound == .notification {
+            guard await requestNotificationAccess(forSound: true) else { return }
+        }
+        completionSound = sound
+    }
+
+    func importSound(from source: URL) async throws {
+        try await CompletionAudio.importFile(from: source, to: audio.customFile)
+        customSoundName = source.lastPathComponent
+        defaults.set(customSoundName, forKey: Key.customSound)
+        completionSound = .custom
+    }
+
+    func previewSound() async {
+        if audio.isPlaying {
+            audio.stop()
+            return
+        }
+        guard completionSound == .notification else {
+            playLocalSound()
+            return
+        }
+        guard await requestNotificationAccess(forSound: true) else { return }
+        do {
+            try await notifications.send(TimerNotifications.soundOnly(identifier: "sound-preview"))
+            soundMessage = nil
+        } catch {
+            soundMessage = "Couldn’t preview the notification sound."
+        }
+    }
+
+    private func playLocalSound() {
+        guard completionSound != .off, completionSound != .notification else { return }
+        do {
+            try playSound(completionSound)
+            soundMessage = nil
+        } catch {
+            soundMessage = "Couldn’t play the selected sound."
+        }
     }
 
     private func updateCountdown(at now: ClockReading = .init()) {
@@ -325,7 +406,10 @@ final class TimerModel {
 
         if completed {
             completionCount += 1
-            if notificationsEnabled { sendCompletionNotification(for: record) }
+            playLocalSound()
+            if notificationsEnabled || completionSound == .notification {
+                sendCompletionNotification(for: record)
+            }
         }
     }
 
@@ -389,10 +473,13 @@ final class TimerModel {
     private func sendCompletionNotification(for record: SessionRecord) {
         Task { [weak self] in
             do {
-                guard let self, self.didComplete, self.records.last?.notificationID == record.notificationID,
-                    self.notificationsEnabled
-                else { return }
-                try await self.notifications.send(for: record)
+                guard let self, self.repeatableSession == record else { return }
+                if self.notificationsEnabled {
+                    try await self.notifications.send(
+                        TimerNotifications.request(for: record, defaultSound: self.completionSound == .notification))
+                } else if self.completionSound == .notification {
+                    try await self.notifications.send(TimerNotifications.soundOnly(identifier: record.notificationID))
+                }
             } catch {
                 self?.notificationMessage = "Couldn’t send the timer notification."
             }

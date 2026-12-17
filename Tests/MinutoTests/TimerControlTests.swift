@@ -534,6 +534,44 @@ final class TimerControlTests {
         #expect(timer.run == nil)
     }
 
+    @Test func completionSoundPlaysOnceWithoutNotificationsAndCanBeMuted() throws {
+        var played: [CompletionSound] = []
+        let model = TimerModel(defaults: defaults, store: store, playSound: { played.append($0) })
+        #expect(!model.notificationsEnabled)
+        #expect(model.completionSound == .off)
+        model.completionSound = .ping
+        #expect(TimerModel(defaults: defaults, store: store).completionSound == .ping)
+        let start = ClockReading()
+        let end = ClockReading(awake: start.awake.advanced(by: .seconds(60)))
+        model.durationInput = "1"
+        model.start(at: start)
+        model.stop(at: start)
+        #expect(played.isEmpty)
+        model.start(at: start)
+        model.extend(by: 5, at: end)
+        let record = try #require(model.records.last)
+        #expect(TimerNotifications.request(for: record).content.sound == nil)
+        #expect(played == [.ping])
+        model.completionSound = .off
+        model.durationInput = "1"
+        model.start(at: start)
+        model.extend(by: 5, at: end)
+        #expect(model.didComplete)
+        #expect(played == [.ping])
+    }
+
+    @Test func existingNotificationPreferenceSeedsSoundOnlyOnce() async {
+        defaults.removeObject(forKey: "completionSound")
+        defaults.set(true, forKey: "notificationsEnabled")
+        let upgraded = TimerModel(defaults: defaults, store: store)
+        #expect(upgraded.completionSound == .notification)
+        await upgraded.setNotificationsEnabled(false)
+        #expect(TimerModel(defaults: defaults, store: store).completionSound == .notification)
+        upgraded.completionSound = .off
+        defaults.set(true, forKey: "notificationsEnabled")
+        #expect(TimerModel(defaults: defaults, store: store).completionSound == .off)
+    }
+
     @Test func historyCorrectionsRecalculateTotalsAndUndoPreservesNewSessions() throws {
         let now = Date.now
         let first = SessionRecord(endedAt: now, scheduledSeconds: 600, elapsedSeconds: 150)

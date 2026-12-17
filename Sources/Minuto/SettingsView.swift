@@ -1,5 +1,6 @@
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     static let windowID = "settings"
@@ -63,6 +64,8 @@ struct SettingsView: View {
                     )
                 }
                 .disabled(timer.requestingNotificationPermission)
+
+                CompletionSoundSetting(timer: timer)
             }
         }
         .toggleStyle(.switch)
@@ -107,6 +110,91 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct CompletionSoundSetting: View {
+    let timer: TimerModel
+    @State private var choosingFile = false
+    @State private var importing = false
+    @State private var importError = false
+
+    var body: some View {
+        LabeledContent {
+            let playing = timer.isPlayingSound
+            Button(playing ? "Stop sound" : "Preview sound", systemImage: playing ? "stop.fill" : "speaker.wave.2") {
+                Task { await timer.previewSound() }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .frame(width: 24, height: 24)
+            .disabled(timer.completionSound == .off)
+            .help(playing ? "Stop sound" : "Preview sound")
+
+            Menu {
+                sounds(CompletionSound.standard)
+                Section("Minuto") {
+                    sounds(CompletionSound.originals)
+                }
+                Menu("Mac alert sounds") {
+                    sounds(CompletionSound.macAlerts)
+                }
+                Divider()
+                if timer.customSoundName != nil { sounds([.custom]) }
+                Button("Choose audio file…") { choosingFile = true }
+            } label: {
+                Text(title(for: timer.completionSound))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 165, alignment: .leading)
+            }
+            .help(title(for: timer.completionSound))
+            .accessibilityLabel("Completion sound")
+            .accessibilityValue(title(for: timer.completionSound))
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Completion sound")
+                if let message = timer.soundMessage {
+                    Text(message).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .disabled(importing || timer.requestingNotificationPermission)
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio]) { result in
+            Task {
+                importing = true
+                defer { importing = false }
+                do {
+                    try await timer.importSound(from: result.get())
+                } catch {
+                    importError = true
+                }
+            }
+        }
+        .alert("Couldn’t load that sound", isPresented: $importError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Choose a playable audio file. Your previous sound is still selected.")
+        }
+    }
+
+    private func title(for sound: CompletionSound) -> String {
+        sound == .custom ? timer.customSoundName ?? sound.rawValue : sound.rawValue
+    }
+
+    private func sounds(_ options: [CompletionSound]) -> some View {
+        ForEach(options, id: \.self) { sound in
+            Toggle(
+                title(for: sound),
+                isOn: Binding(
+                    get: { timer.completionSound == sound },
+                    set: { selected in
+                        if selected { Task { await timer.selectSound(sound) } }
+                    }
+                )
+            )
+            .toggleStyle(.automatic)
+        }
     }
 }
 

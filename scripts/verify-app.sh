@@ -66,6 +66,9 @@ for size in 32x32 32x32@2x; do
 done
 
 cmp LICENSE "$resources/LICENSE"
+for tone in Relay Ripple Dusk; do
+    cmp "Resources/Sounds/$tone.wav" "$resources/Sounds/$tone.wav"
+done
 cmp .build/artifacts/sparkle/Sparkle/LICENSE "$resources/Sparkle-LICENSE"
 test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
 otool -l "$executable" | grep -q 'path @executable_path/../Frameworks '

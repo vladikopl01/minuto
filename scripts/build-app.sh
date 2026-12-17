@@ -21,6 +21,7 @@ install -m 755 "$bin_dir/Minuto" "$app/Contents/MacOS/Minuto"
 ditto "$bin_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp .build/artifacts/sparkle/Sparkle/LICENSE "$resources/Sparkle-LICENSE"
 cp Resources/Assets.car Resources/AppIcon.icns LICENSE "$resources/"
+cp -R Resources/Sounds "$resources/"
 cp Resources/Info.plist "$plist"
 
 if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
