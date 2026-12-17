@@ -26,16 +26,16 @@ Closing the popover stops its once-a-second refresh. In the menu bar, **Default*
 
 | Timer state | Average CPU (one core) | Average memory |
 | --- | ---: | ---: |
-| Idle after use | 0.01% | 26.3 MiB |
-| Running · Default format | 0.08% | 26.7 MiB |
-| Running · Clock format | 0.82% | 29.1 MiB |
+| Idle after use | <0.01% | 27.0 MiB |
+| Running · Default format | 0.03% | 26.5 MiB |
+| Running · Clock format | 0.48% | 26.6 MiB |
 
-Each row shows one two-minute measurement of the v0.0.3 test build on an M2 MacBook Air with the popover closed.
+Each row shows one two-minute measurement of the v0.0.4 test build on an M2 MacBook Air with the popover closed.
 
 <details>
 <summary>How we measured Minuto</summary>
 
-We built [d392f40](https://github.com/vladikopl01/minuto/commit/d392f4040938287ba0c4b0e68fc24dd820e57d2a) in release mode and ran it on an 8 GB MacBook Air with macOS 26.7.3. Sparkle was loaded with automatic checks and downloads off.
+We built [c7ac209](https://github.com/vladikopl01/minuto/commit/c7ac2092df8fbd1e4ce7a9c2f2d810605e194a51) in release mode and ran it on an 8 GB MacBook Air with macOS 26.7.3. Sparkle was loaded with automatic checks and downloads off.
 
 With the Mac awake and unlocked, a test driver using separate history started a 30-minute Focus timer and closed the popover. It sampled Default and Clock before the final minute, then stopped the timer to measure idle usage.
 
