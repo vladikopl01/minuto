@@ -18,6 +18,9 @@ struct SettingsView: View {
             Tab("Sessions", systemImage: "clock") {
                 SessionSettingsView(settings: $timer.sessions)
             }
+            Tab("Shortcuts", systemImage: "keyboard") {
+                ShortcutSettings(shortcut: shortcut)
+            }
             Tab("Appearance", systemImage: "circle.lefthalf.filled") {
                 appearanceSettings
             }
@@ -43,12 +46,6 @@ struct SettingsView: View {
                     Toggle(isOn: $login.isEnabled) {
                         settingLabel("Launch at login", detail: login.errorMessage ?? "Open Minuto when you sign in.")
                     }
-                }
-
-                LabeledContent {
-                    ShortcutRecorder(shortcut: shortcut)
-                } label: {
-                    settingLabel("Global shortcut", detail: shortcut.hint)
                 }
             }
 

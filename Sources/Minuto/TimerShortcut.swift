@@ -72,7 +72,60 @@ final class TimerShortcut {
     }
 }
 
-struct ShortcutRecorder: View {
+struct ShortcutSettings: View {
+    let shortcut: TimerShortcut
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent {
+                    ShortcutRecorder(shortcut: shortcut)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Global shortcut").fontWeight(.medium)
+                        Text(shortcut.hint)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Section("Timer setup") {
+                keys("Start timer", "Return")
+                keys("Focus", "⌘ F")
+                keys("Break", "⌘ B")
+                keys("Toggle Focus until", "⌘ U")
+                keys("Select saved timer", "⌘ 1", "⌘ 2", "⌘ 3")
+                keys("Adjust by one minute", "⌘ −", "⌘ +")
+            }
+            Section("Popover") {
+                keys("Open History", "⌘ Y")
+                keys("Open Settings", "⌘ ,")
+                keys("Quit Minuto", "⌘ Q")
+            }
+            Section("History") {
+                keys("Undo last edit", "⌘ Z")
+            }
+        }
+    }
+
+    private func keys(_ title: LocalizedStringKey, _ labels: String...) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 5) {
+                ForEach(labels, id: \.self) { label in
+                    Text(verbatim: label)
+                        .font(.callout.weight(.medium).monospacedDigit())
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.fill.quaternary, in: .rect(cornerRadius: 5))
+                }
+            }
+            .fixedSize()
+        }
+    }
+}
+
+private struct ShortcutRecorder: View {
     let shortcut: TimerShortcut
     @State private var monitor: Any?
 
