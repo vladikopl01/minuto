@@ -48,18 +48,6 @@ enum TimerDeadline: Equatable, Sendable {
         case .continuous(let end): max(.zero, now.continuous.duration(to: end))
         }
     }
-
-    func sleep(untilRemaining remaining: Duration) async throws {
-        let offset = .zero - remaining
-        let tolerance = Duration.milliseconds(50)
-
-        switch self {
-        case .awake(let end):
-            try await SuspendingClock().sleep(until: end.advanced(by: offset), tolerance: tolerance)
-        case .continuous(let end):
-            try await ContinuousClock().sleep(until: end.advanced(by: offset), tolerance: tolerance)
-        }
-    }
 }
 
 struct TimerRun: Equatable, Sendable {

@@ -15,7 +15,14 @@ enum MenuBarIcon: String {
 
     @MainActor var mask: NSImage? {
         if self == .relay { return Self.relayTemplate }
-        return NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?
+        if self == .rest { return Self.breakTemplate }
+        return symbolTemplate
+    }
+
+    @MainActor private static let breakTemplate = MenuBarIcon.rest.symbolTemplate
+
+    @MainActor private var symbolTemplate: NSImage? {
+        NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: NSFont.systemFontSize, weight: .regular))
     }
 

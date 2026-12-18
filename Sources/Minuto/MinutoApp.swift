@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 @main
@@ -79,25 +80,29 @@ struct TimerMenuBarLabel: View {
         .accessibilityLabel(timer.menuAccessibilityLabel)
     }
 
-    // MenuBarExtra strips digit styling from its title. Draw a template directly
-    // so Clock mode doesn't need a SwiftUI layout and ImageRenderer every second.
+    private static let countdownFont = NSFont.monospacedDigitSystemFont(
+        ofSize: NSFont.systemFontSize, weight: .regular)
+
+    // MenuBarExtra strips digit styling from its title. Measure and draw the same
+    // tabular line so each tick needs just one text layout.
     static func countdownImage(icon: MenuBarIcon, time: String, scale: CGFloat) -> NSImage? {
         guard let symbol = icon.mask else { return nil }
-        let label = NSAttributedString(
-            string: time,
-            attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-                .foregroundColor: NSColor.black,
-            ])
-        let textSize = label.size()
+        let line = CTLineCreateWithAttributedString(
+            NSAttributedString(string: time, attributes: [.font: countdownFont]))
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        let baseline = (descent - ascent) / 2
         let textX = MenuBarIcon.size.width + 4
         let size = CGSize(
-            width: textX + ceil(textSize.width * scale) / scale, height: max(MenuBarIcon.size.height, textSize.height))
+            width: textX + ceil(width * scale) / scale, height: max(MenuBarIcon.size.height, ceil(ascent + descent)))
         let image = NSImage(size: size, flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
             let origin = CGPoint(
                 x: (MenuBarIcon.size.width - symbol.size.width) / 2, y: rect.midY - symbol.size.height / 2)
             symbol.draw(in: CGRect(origin: origin, size: symbol.size))
-            label.draw(at: CGPoint(x: textX, y: rect.midY - textSize.height / 2))
+            context.textPosition = CGPoint(x: textX, y: rect.midY + baseline)
+            CTLineDraw(line, context)
             return true
         }
         image.isTemplate = true

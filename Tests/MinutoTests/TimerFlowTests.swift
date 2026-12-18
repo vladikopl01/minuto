@@ -28,6 +28,22 @@ private extension ClockReading {
 }
 
 extension TimerControlTests {
+    @Test func openingThePopoverCatchesUpAndKeepsTheSameDeadline() throws {
+        let start = ClockReading().after(-15)
+        timer.start(at: start)
+        let run = try #require(timer.run)
+        timer.isPopoverVisible = true
+        #expect(run.elapsed(at: timer.popoverTime) >= .seconds(15))
+        #expect(timer.menuTime == "29m")
+        #expect(timer.run == run)
+        timer.pause()
+        let paused = try #require(timer.run)
+        timer.isPopoverVisible = false
+        timer.isPopoverVisible = true
+        #expect(timer.run == paused)
+        #expect(paused.deadline == nil)
+    }
+
     @Test func appendingToALargeHistoryPreservesOlderSessionsThroughEditsAndUndo() throws {
         let earlier = SessionRecord(endedAt: .distantPast, scheduledSeconds: 120, elapsedSeconds: 90)
         let saved = Array(repeating: earlier, count: 500)

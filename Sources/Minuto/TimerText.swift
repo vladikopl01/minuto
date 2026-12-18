@@ -59,9 +59,13 @@ enum TimerText {
     }
 
     static func clock(_ seconds: Int64) -> String {
+        func padded(_ value: Int64) -> String {
+            (0...9).contains(value) ? "0\(value)" : String(value)
+        }
+
         let hours = seconds / 3_600
         let minutes = (seconds / 60) % 60
-        let minutesAndSeconds = String(format: "%02lld:%02lld", minutes, seconds % 60)
+        let minutesAndSeconds = "\(padded(minutes)):\(padded(seconds % 60))"
         return hours > 0 ? "\(hours):\(minutesAndSeconds)" : minutesAndSeconds
     }
 }

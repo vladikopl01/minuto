@@ -82,6 +82,27 @@ struct TimerInterruptionTests {
         }
     }
 
+    @Test func continuousTimerCatchesUpOnWakeEvenWhenTheMenuWasShowingMinutes() throws {
+        try withTimer { timer in
+            timer.stop()
+            timer.pausesDuringSleep = false
+            timer.durationInput = "30"
+            timer.start(at: ClockReading(continuous: .now.advanced(by: .seconds(-125))))
+            timer.handleSystemEvent(Notification(name: NSWorkspace.willSleepNotification))
+            timer.handleSystemEvent(Notification(name: NSWorkspace.didWakeNotification))
+            #expect(timer.menuTime == "27m")
+            timer.stop()
+
+            timer.durationInput = "1"
+            timer.start(at: ClockReading(continuous: .now.advanced(by: .seconds(-65))))
+            timer.handleSystemEvent(Notification(name: NSWorkspace.willSleepNotification))
+            timer.handleSystemEvent(Notification(name: NSWorkspace.didWakeNotification))
+            #expect(timer.run == nil)
+            #expect(timer.records.last?.elapsedSeconds == 60)
+            #expect(timer.completionCount == 1)
+        }
+    }
+
     private func withTimer(_ test: (TimerModel) throws -> Void) throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

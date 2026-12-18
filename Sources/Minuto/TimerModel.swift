@@ -27,7 +27,14 @@ final class TimerModel {
     private let playSound: (CompletionSound, SoundSlot) throws -> Void
     let notifications = TimerNotifications()
 
-    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    // Rescheduling a single wakeup avoids retaining suspended tasks on every popover dismissal.
+    @ObservationIgnored private lazy var countdownTimer: DispatchSourceTimer = {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.setEventHandler { [weak self] in self?.updateCountdown(tick: true) }
+        timer.activate()
+        return timer
+    }()
+    @ObservationIgnored private var nextMenuChange = Duration.zero
     @ObservationIgnored private var stopExpiry: Task<Void, Never>?
     private var stopped: (run: TimerRun, record: SessionRecord, expires: ContinuousClock.Instant)?
     static let undoWindow = Duration.seconds(8)
@@ -62,6 +69,13 @@ final class TimerModel {
     }
     private(set) var run: TimerRun?
     private(set) var menuTime: String?
+    // Only the live readouts observe this sample.
+    private(set) var popoverTime = ClockReading()
+    var isPopoverVisible = false {
+        didSet {
+            if oldValue != isPopoverVisible, run?.deadline != nil { updateCountdown() }
+        }
+    }
     private var lastCompletion: SessionRecord?
     var didComplete: Bool { repeatableSession != nil }
     private(set) var completionCount = 0
@@ -329,7 +343,12 @@ final class TimerModel {
         } else {
             pauseReasons.remove(reason)
         }
-        if wasPaused != shouldPause { applyPauseState(at: .init()) }
+        if wasPaused != shouldPause {
+            applyPauseState(at: .init())
+        } else if reason == .sleep, !paused, !pausesDuringSleep, run?.deadline != nil {
+            // Dispatch time excludes sleep. Catch up with the continuous deadline on wake.
+            updateCountdown()
+        }
     }
 
     private var shouldPause: Bool {
@@ -504,32 +523,34 @@ final class TimerModel {
         }
     }
 
-    private func updateCountdown(at now: ClockReading = .init()) {
-        countdownTask?.cancel()
-        countdownTask = nil
-        let format = menuBarTimeFormat
-        menuTime = run.map { format.label(for: TimerText.roundedUpSeconds($0.remaining(at: now))) }
-
-        guard let deadline = run?.deadline else { return }
-
-        countdownTask = Task { [weak self] in
-            while !Task.isCancelled, self != nil {
-                let remaining = deadline.remaining()
-                guard remaining > .zero else {
-                    self?.endRun(completed: true, at: .init(), endedAt: .now)
-                    return
-                }
-
-                let seconds = TimerText.roundedUpSeconds(remaining)
-                self?.menuTime = format.label(for: seconds)
-
-                do {
-                    try await deadline.sleep(untilRemaining: format.nextChange(remainingSeconds: seconds))
-                } catch {
-                    return
-                }
-            }
+    private func updateCountdown(at now: ClockReading = .init(), tick: Bool = false) {
+        guard let run else {
+            menuTime = nil
+            countdownTimer.schedule(deadline: .distantFuture)
+            return
         }
+
+        let remaining = run.remaining(at: now)
+        guard remaining > .zero else {
+            endRun(completed: true, at: now, endedAt: .now)
+            return
+        }
+
+        let seconds = TimerText.roundedUpSeconds(remaining)
+        if !tick || isPopoverVisible { popoverTime = now }
+        if !tick || remaining <= nextMenuChange {
+            menuTime = menuBarTimeFormat.label(for: seconds)
+            nextMenuChange = menuBarTimeFormat.nextChange(remainingSeconds: seconds)
+        }
+        guard let deadline = run.deadline else {
+            countdownTimer.schedule(deadline: .distantFuture)
+            return
+        }
+
+        // Dispatch only wakes the UI. Measure against the run's clock so late ticks never accumulate.
+        let next = isPopoverVisible ? Duration.seconds(seconds - 1) : nextMenuChange
+        let delay = max(.zero, deadline.remaining() - next)
+        countdownTimer.schedule(deadline: .now() + delay / .seconds(1), leeway: .milliseconds(50))
     }
 
     private func endRun(completed: Bool, at now: ClockReading, endedAt: Date) {

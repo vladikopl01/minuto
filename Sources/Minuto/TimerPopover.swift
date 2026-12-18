@@ -14,19 +14,35 @@ struct TimerPopover: View {
     let updates: AppUpdates
     @FocusState private var editingDuration: Bool
     @State private var clickMonitor: Any?
-    @State private var isVisible = false
     @State private var today = Date.now
+    private var isVisible: Bool { timer.isPopoverVisible }
 
     var body: some View {
-        // Compute the saved base outside the visible timeline. Each tick adds just the active run.
-        let totals = SessionTotals(records: timer.records, kind: timer.run?.kind ?? timer.selectedKind, now: today)
-        return VStack(spacing: 16) {
-            if isVisible, timer.run?.deadline != nil {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    sessionContent(totals, at: ClockReading())
+        VStack(spacing: 16) {
+            VStack(spacing: sectionSpacing) {
+                sessionHeader
+
+                if let run = timer.run {
+                    CountdownReadout(timer: timer, run: run, end: run.estimatedEnd(at: ClockReading(), date: .now))
+                } else {
+                    durationEditor
                 }
-            } else {
-                sessionContent(totals, at: ClockReading())
+
+                timerControls
+            }
+
+            VStack(spacing: 8) {
+                let kind = timer.run?.kind ?? timer.selectedKind
+                LiveSessionStats(
+                    timer: timer, saved: SessionTotals(records: timer.records, kind: kind, now: today), today: today
+                )
+                .accessibilityValue(timer.celebratingGoal ? "Daily focus goal reached" : "")
+
+                if let error = timer.historyError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if let version = updates.availableVersion, timer.run == nil {
@@ -47,47 +63,15 @@ struct TimerPopover: View {
         }
         .padding(18)
         .frame(width: 312)
-        // MenuBarExtra keeps the popover and its timeline alive after dismissal.
+        // MenuBarExtra keeps its content alive after dismissal.
         .onAppear {
             today = .now
-            isVisible = true
+            timer.isPopoverVisible = true
         }
-        .onDisappear { isVisible = false }
+        .onDisappear { timer.isPopoverVisible = false }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
-    }
-
-    private func sessionContent(_ saved: SessionTotals, at now: ClockReading) -> some View {
-        let run = timer.run
-        let totals = saved.including(run, at: now, date: today)
-        let goal = totals.kind.isBreak ? nil : timer.sessions.dailyGoal
-        let reached = goal.map { saved.today < $0 && totals.today >= $0 } ?? false
-        return VStack(spacing: 16) {
-            VStack(spacing: sectionSpacing) {
-                sessionHeader
-
-                if let run {
-                    CountdownReadout(run: run, now: now, timer: timer)
-                } else {
-                    durationEditor
-                }
-
-                timerControls
-            }
-
-            VStack(spacing: 8) {
-                SessionStats(totals: totals, goal: goal, live: run != nil)
-                    .accessibilityValue(timer.celebratingGoal ? "Daily focus goal reached" : "")
-
-                if let error = timer.historyError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .onChange(of: isVisible && reached, initial: true) { _, crossed in
-            if crossed { timer.celebrateGoalIfReached(from: saved.today, to: totals.today, date: today) }
-        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in today = .now }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in today = .now }
     }
 
     @ViewBuilder
@@ -440,14 +424,14 @@ private struct FinishTime: View {
 }
 
 private struct CountdownReadout: View {
-    let run: TimerRun
-    let now: ClockReading
     let timer: TimerModel
+    let run: TimerRun
+    let end: Date?
 
     var body: some View {
-        let date = Date.now
-        let remaining = TimerText.clock(TimerText.roundedUpSeconds(run.remaining(at: now)))
-        let elapsed = TimerText.clock(run.elapsed(at: now).components.seconds)
+        let left = run.remaining(at: timer.popoverTime)
+        let remaining = TimerText.clock(TimerText.roundedUpSeconds(left))
+        let elapsed = TimerText.clock((run.duration - left).components.seconds)
 
         return VStack(spacing: 8) {
             Text(remaining)
@@ -462,7 +446,7 @@ private struct CountdownReadout: View {
 
             HStack(spacing: 5) {
                 Text("\(elapsed) elapsed")
-                if let end = run.estimatedEnd(at: now, date: date) {
+                if let end {
                     Text("·").accessibilityHidden(true)
                     FinishTime(end: end)
                 }
@@ -494,32 +478,54 @@ private struct TimerExtensions: View {
     }
 }
 
+private struct LiveSessionStats: View {
+    let timer: TimerModel
+    let saved: SessionTotals
+    let today: Date
+
+    var body: some View {
+        let run = timer.run
+        let totals = saved.including(run, at: timer.popoverTime, date: today)
+        let goal = totals.kind.isBreak ? nil : timer.sessions.dailyGoal
+        let reached = goal.map { saved.today < $0 && totals.today >= $0 } ?? false
+        SessionStats(totals: totals, goal: goal, live: run != nil)
+            .onChange(of: timer.isPopoverVisible && reached, initial: true) { _, crossed in
+                if crossed { timer.celebrateGoalIfReached(from: saved.today, to: totals.today, date: today) }
+            }
+    }
+}
+
 struct SessionStats: View {
     let totals: SessionTotals
     var goal: Int64?
     var live = false
 
     var body: some View {
-        let format = live ? TimerText.clock : TimerText.compact
-        return HStack(spacing: 8) {
-            stat("Previous", value: totals.previous.map(TimerText.clock) ?? "—")
-            stat(
-                goal.map { "Today · \(TimerText.goalProgress(focused: totals.today, goal: $0))" } ?? "Today",
-                value: format(totals.today)
+        HStack(spacing: 8) {
+            Stat(label: "Previous", seconds: totals.previous, clock: true)
+            Stat(
+                label: goal.map { "Today · \(TimerText.goalProgress(focused: totals.today, goal: $0))" } ?? "Today",
+                seconds: totals.today, clock: live
             )
             .help(
                 goal.map { "Daily focus goal: \(TimerText.compact($0))" }
                     ?? (totals.kind.isBreak ? "Time on breaks today" : "Time focused today"))
-            stat("All time", value: format(totals.allTime))
+            Stat(label: "All time", seconds: totals.allTime, clock: live)
         }
     }
+}
 
-    private func stat(_ label: String, value: String) -> some View {
+private struct Stat: View {
+    let label: String
+    let seconds: Int64?
+    let clock: Bool
+
+    var body: some View {
         VStack(spacing: 4) {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(value)
+            Text(seconds.map(clock ? TimerText.clock : TimerText.compact) ?? "—")
                 .font(.title3.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
