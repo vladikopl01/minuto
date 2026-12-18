@@ -3,7 +3,6 @@ import SwiftUI
 struct FocusTimeStepper: View {
     let label: String
     @Binding var value: String
-    let minuteShortcuts: Bool
     let adjust: (Int) -> Void
     let start: () -> Void
     @FocusState private var editing: Bool
@@ -65,7 +64,6 @@ struct FocusTimeStepper: View {
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)
-        .keyboardShortcut(minuteShortcuts ? KeyboardShortcut(delta > 0 ? "+" : "-") : nil)
         .foregroundStyle(.secondary)
         .accessibilityLabel(name)
         .help(name)

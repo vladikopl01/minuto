@@ -1,8 +1,53 @@
+import Carbon.HIToolbox
 import SwiftUI
 import Testing
 @testable import Minuto
 
 extension TimerControlTests {
+    private func popoverWindow() -> NSWindow {
+        let popover = TimerPopover(timer: timer, updates: AppUpdates(timer: timer))
+        return NSWindow(contentViewController: NSHostingController(rootView: popover))
+    }
+
+    private func press(_ key: String, _ keyCode: Int, in window: NSWindow) throws {
+        window.layoutIfNeeded()
+        let modifiers: NSEvent.ModifierFlags = key == "+" ? [.command, .shift] : .command
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+                isARepeat: false, keyCode: UInt16(keyCode)))
+        #expect(window.performKeyEquivalent(with: event))
+    }
+
+    @Test func modeShortcutsSelectTheRequestedModeOnRepeatedPresses() throws {
+        let window = popoverWindow()
+        try press("b", kVK_ANSI_B, in: window)
+        #expect(timer.selectedKind == .rest)
+        try press("f", kVK_ANSI_F, in: window)
+        #expect(timer.selectedKind == .focus)
+        try press("b", kVK_ANSI_B, in: window)
+        try press("b", kVK_ANSI_B, in: window)
+        #expect(timer.selectedKind == .rest)
+    }
+
+    @Test func minuteShortcutsFollowTheActiveEditor() throws {
+        let window = popoverWindow()
+        try press("u", kVK_ANSI_U, in: window)
+        let original = try #require(timer.focusUntil)
+        try press("+", kVK_ANSI_Equal, in: window)
+        #expect(timer.focusUntil != original)
+        try press("-", kVK_ANSI_Minus, in: window)
+        #expect(timer.focusUntil == original)
+
+        try press("u", kVK_ANSI_U, in: window)
+        #expect(timer.focusUntil == nil)
+        try press("-", kVK_ANSI_Minus, in: window)
+        #expect(timer.inputMinutes == 29)
+        try press("+", kVK_ANSI_Equal, in: window)
+        #expect(timer.inputMinutes == 30)
+    }
+
     @Test func extraTimeKeepsItsSingleLineHeightInATallSettingsWindow() {
         let row = NSHostingController(
             rootView: MinuteSetting(title: "Extra time", value: .constant(5), range: TimerModel.extraTimeRange))

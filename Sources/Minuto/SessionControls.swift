@@ -65,7 +65,8 @@ struct SessionControls: View {
     private func modeButton(_ kind: SessionKind) -> some View {
         let selected = timer.selectedKind == kind
         return Button {
-            if !selected { timer.switchMode() }
+            // SwiftUI can reuse the shortcut action after the selection changes.
+            if timer.selectedKind != kind { timer.switchMode() }
         } label: {
             Image(systemName: kind.systemImage)
                 .foregroundStyle(selected ? kind.symbolTint : .secondary)

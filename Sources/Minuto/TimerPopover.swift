@@ -136,6 +136,19 @@ struct TimerPopover: View {
 
             finishPreview
         }
+        .background {
+            // Moving these shortcuts between two sets of buttons drops a binding when the editor changes.
+            if isVisible {
+                Group {
+                    Button("Subtract one minute") { timer.adjustDuration(by: -1) }
+                        .keyboardShortcut("-")
+                        .disabled(atMinimum)
+                    Button("Add one minute") { timer.adjustDuration(by: 1) }
+                        .keyboardShortcut("+")
+                }
+                .hidden()
+            }
+        }
     }
 
     private var finishPreview: some View {
@@ -193,8 +206,7 @@ struct TimerPopover: View {
             set: { timer.focusUntil?[keyPath: field] = $0 }
         )
         return FocusTimeStepper(
-            label: label, value: value, minuteShortcuts: isVisible && step == 1,
-            adjust: { timer.adjustDuration(by: step * $0) }, start: start)
+            label: label, value: value, adjust: { timer.adjustDuration(by: step * $0) }, start: start)
     }
 
     private var atMinimum: Bool { timer.focusUntil == nil && timer.inputMinutes == 1 }
@@ -276,7 +288,7 @@ struct TimerPopover: View {
         .buttonRepeatBehavior(.enabled)
         .disabled(change < 0 && atMinimum)
         .accessibilityLabel(label)
-        .popoverShortcut(change < 0 ? "-" : "+", when: isVisible, help: label)
+        .help("\(label) (⌘\(change < 0 ? "-" : "+"))")
     }
 
     private var timerControls: some View {
