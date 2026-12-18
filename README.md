@@ -26,18 +26,18 @@ Minuto refreshes the popover’s countdown and live totals only while it’s ope
 
 | Timer state | Average CPU (one core) | Average memory |
 | --- | ---: | ---: |
-| Idle after use | 0.02% | 28.5 MiB |
-| Running · Default format | 0.03% | 27.7 MiB |
-| Running · Clock format | 0.42% | 27.9 MiB |
+| Idle after use | 0.03% | 27.0 MiB |
+| Running · Default format | 0.02% | 26.4 MiB |
+| Running · Clock format | 0.52% | 26.5 MiB |
 
 Each row shows one two-minute measurement of the v0.0.5 test build on an M2 MacBook Air with the popover closed.
 
 <details>
 <summary>How we measured Minuto</summary>
 
-We built [4017dc0](https://github.com/vladikopl01/minuto/commit/4017dc0b7a9993300fd1d569a4e8e2f0c8358676) in release mode and ran it on an 8 GB MacBook Air with macOS 26.7.3. Sparkle was loaded with automatic checks and downloads off.
+We built [8257583](https://github.com/vladikopl01/minuto/commit/82575834448fe09f1be50eec45f74c29938b5a89) in release mode and ran it on an 8 GB MacBook Air with macOS 26.7.3. Sparkle was loaded with automatic checks and downloads off.
 
-With the Mac awake and unlocked, a test driver using separate history started a 30-minute Focus timer and closed the popover. It sampled Default and Clock before the final minute, then stopped the timer to measure idle usage.
+With the Mac awake and unlocked, a test driver using separate history started a 30-minute Focus timer and closed the popover. It sampled Default and Clock before the final minute. After stopping the timer, the driver waited 5.5 seconds before sampling idle usage, which can include the end of the eight-second Undo window.
 
 A separate process sampled Minuto’s physical memory footprint once a second. CPU usage is the app’s user and system CPU time divided by elapsed time. The figures include the test driver and exclude other processes such as WindowServer.
 
