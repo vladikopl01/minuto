@@ -28,6 +28,71 @@ private extension ClockReading {
 }
 
 extension TimerControlTests {
+    @Test func appendingToALargeHistoryPreservesOlderSessionsThroughEditsAndUndo() throws {
+        let earlier = SessionRecord(endedAt: .distantPast, scheduledSeconds: 120, elapsedSeconds: 90)
+        let saved = Array(repeating: earlier, count: 500)
+        try store.save(saved)
+        let model = TimerModel(defaults: defaults, store: store)
+        let start = ClockReading()
+        model.start(at: start)
+        model.stop(at: start.after(10))
+        let first = try #require(model.records.last)
+        #expect(try store.load() == saved + [first])
+
+        model.editSession(.init(index: 0, record: earlier), action: .delete)
+        model.switchMode()
+        model.start(at: start.after(12))
+        model.stop(at: start.after(20))
+        let second = try #require(model.records.last)
+        #expect(second.kind == .rest)
+        #expect(try store.load() == Array(saved.dropFirst()) + [first, second])
+        model.undoHistoryEdit()
+        #expect(try store.load() == saved + [first, second])
+    }
+
+    @Test func failedHistoryReadPreservesTheFileAndRetriesAllPendingSessions() throws {
+        let invalid = Data("[{".utf8)
+        try invalid.write(to: store.url)
+        let model = TimerModel(defaults: defaults, store: store)
+        let start = ClockReading()
+        model.start(at: start)
+        model.stop(at: start.after(4))
+        #expect(model.historyError != nil)
+        #expect(try Data(contentsOf: store.url) == invalid)
+
+        let earlier = SessionRecord(endedAt: .distantPast, scheduledSeconds: 60, elapsedSeconds: 60)
+        let saved = Array(repeating: earlier, count: 500)
+        try store.save(saved)
+        model.start(at: start.after(5))
+        model.stop(at: start.after(12))
+        #expect(model.historyError == nil)
+        #expect(model.records.suffix(2).map(\.elapsedSeconds) == [4, 7])
+        #expect(Array(model.records.dropLast(2)) == saved)
+        #expect(try store.load() == model.records)
+    }
+
+    @Test func retryAfterAFailedWriteIncludesEveryUnsavedSession() throws {
+        let earlier = SessionRecord(endedAt: .distantPast, scheduledSeconds: 60, elapsedSeconds: 60)
+        let saved = Array(repeating: earlier, count: 500)
+        try store.save(saved)
+        let model = TimerModel(defaults: defaults, store: store)
+        #expect(model.records == saved)
+        let start = ClockReading()
+        try FileManager.default.removeItem(at: store.url)
+        try FileManager.default.createDirectory(at: store.url, withIntermediateDirectories: false)
+        model.start(at: start)
+        model.stop(at: start.after(10))
+        #expect(model.historyError != nil)
+        try FileManager.default.removeItem(at: store.url)
+        try store.save(saved)
+        model.start(at: start.after(20))
+        model.stop(at: start.after(40))
+        #expect(model.historyError == nil)
+        #expect(model.records.count == saved.count + 2)
+        #expect(model.records.suffix(2).map(\.elapsedSeconds) == [10, 20])
+        #expect(try store.load() == model.records)
+    }
+
     @Test(arguments: [SessionKind.focus, .rest])
     func liveTotalsFollowTheActiveModeAndFreezeOnPause(kind: SessionKind) {
         let date = Calendar.current.startOfDay(for: .now)

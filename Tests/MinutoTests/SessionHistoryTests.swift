@@ -52,6 +52,19 @@ struct SessionHistoryTests {
         #expect(TimerText.goalProgress(focused: 9_000, goal: 7_200) == "100%")
     }
 
+    @Test(arguments: ["2026-03-29T00:00:00+01:00", "2026-10-25T00:00:00+02:00"])
+    func totalsCountFromLocalMidnightUpToButExcludingTheNextMidnight(start: String) throws {
+        let midnight = try Date(start, strategy: .iso8601)
+        let next = try #require(calendar.date(byAdding: .day, value: 1, to: midnight))
+        let times = [midnight.addingTimeInterval(-1), midnight, next.addingTimeInterval(-1), next]
+        let records = zip(times, [10, 20, 30, 60]).map { date, seconds in
+            SessionRecord(endedAt: date, scheduledSeconds: 60, elapsedSeconds: seconds)
+        }
+        let totals = SessionTotals(records: records, now: midnight, calendar: calendar)
+        #expect(totals.today == 50)
+        #expect(totals.allTime == 120)
+    }
+
     @Test func earlierBuildsKeepTheirDurationsAndLabelsWhenAppendingNewSessions() throws {
         let data = Data(
             """
@@ -74,6 +87,28 @@ struct SessionHistoryTests {
     @Test func unrecognizedHistoryIsNotSilentlyCountedAsFocus() {
         let data = Data(#"[{"endedAt":0,"scheduledSeconds":600,"elapsedSeconds":300,"kind":"unknown"}]"#.utf8)
         #expect(throws: DecodingError.self) { try JSONDecoder().decode([SessionRecord].self, from: data) }
+    }
+
+    @Test func largeHistorySavesPreserveOrderAndLeaveThePreviousFileIntactOnFailure() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let store = SessionStore(url: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        var records = (0..<512).map { index in
+            SessionRecord(
+                endedAt: Date(timeIntervalSinceReferenceDate: Double(index)), scheduledSeconds: 600,
+                elapsedSeconds: Int64(index), kind: index.isMultiple(of: 2) ? .focus : .rest)
+        }
+        let legacy = Data(#"{"endedAt":255,"scheduledSeconds":60,"elapsedSeconds":58,"label":"A],[\"B\" ☕️"}"#.utf8)
+        records[255] = try JSONDecoder().decode(SessionRecord.self, from: legacy)
+        try store.save(records)
+        let saved = try Data(contentsOf: url)
+        #expect(try JSONDecoder().decode([SessionRecord].self, from: saved) == records)
+
+        let invalid = SessionRecord(
+            endedAt: Date(timeIntervalSinceReferenceDate: .infinity), scheduledSeconds: 60, elapsedSeconds: 0)
+        #expect(throws: EncodingError.self) { try store.save(records + [invalid]) }
+        #expect(try Data(contentsOf: url) == saved)
     }
 
     @Test func historyFadesOnlyWhereMoreRowsAreAvailable() {

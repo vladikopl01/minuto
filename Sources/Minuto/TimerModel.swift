@@ -38,7 +38,8 @@ final class TimerModel {
     @ObservationIgnored private var lastCelebratedDay: Date?
     private(set) var celebratingGoal = false
     @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
-    @ObservationIgnored private var historyLoaded = false
+    // A cold launch can display the idle menu bar icon without decoding any history.
+    @ObservationIgnored private lazy var history = SessionHistory(store: store)
     // Keep an unfinished edit across mode switches without writing it to Settings.
     @ObservationIgnored private var otherModeMinutes: Int?
 
@@ -64,8 +65,8 @@ final class TimerModel {
     private var lastCompletion: SessionRecord?
     var didComplete: Bool { repeatableSession != nil }
     private(set) var completionCount = 0
-    private(set) var records: [SessionRecord] = []
-    private(set) var historyError: String?
+    var records: [SessionRecord] { history.records }
+    var historyError: String? { history.error }
     private var historyEdits: [(entry: SessionWeek.Entry, action: HistoryAction)] = []
     var canUndoHistoryEdit: Bool { !historyEdits.isEmpty }
     var pausesDuringSleep: Bool {
@@ -161,7 +162,6 @@ final class TimerModel {
         menuBarTimeFormat =
             defaults.string(forKey: Key.menuBarTimeFormat).flatMap(MenuBarTimeFormat.init(rawValue:)) ?? .standard
         appearance = defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init(rawValue:)) ?? .system
-        loadHistory()
     }
 
     var inputMinutes: Int? { SessionSettings.minutes(from: durationInput) }
@@ -380,10 +380,9 @@ final class TimerModel {
         }
         var restored = Array(records.dropLast())
         if let previous = stopped.run.continuing { restored.append(previous) }
-        guard save(restored) else { return }
+        guard history.replace(with: restored) else { return }
         clearStop()
         celebratingGoal = false
-        records = restored
         selectSession(stopped.run.kind)
         run = stopped.run
         applyPauseState(at: now)
@@ -544,15 +543,12 @@ final class TimerModel {
             elapsedSeconds: completed ? scheduled : run.elapsed(at: now).components.seconds,
             kind: run.kind
         )
-        if let previous = run.continuing, records.last == previous { records.removeLast() }
-        records.append(record)
-
         self.run = nil
         lastCompletion = completed ? record : nil
         if completed { selectSession(run.kind.nextSession) }
         updateCountdown()
-        saveHistory()
-        if !completed, historyLoaded { offerUndo(for: run, record: record, at: now) }
+        history.finish(record, replacing: run.continuing)
+        if !completed, history.isLoaded { offerUndo(for: run, record: record, at: now) }
         celebrateGoalIfReached(by: record, replacing: run.continuing)
 
         if completed {
@@ -590,20 +586,20 @@ final class TimerModel {
     }
 
     func editSession(_ entry: SessionWeek.Entry, action: HistoryAction) {
-        guard historyLoaded, records.indices.contains(entry.index), records[entry.index] == entry.record else { return }
+        guard records.indices.contains(entry.index), records[entry.index] == entry.record else { return }
+        let isLast = entry.index == records.indices.last
         var updated = records
         switch action {
         case .changeType: updated[entry.index].kind = entry.record.kind.nextSession
         case .delete: updated.remove(at: entry.index)
         }
-        guard save(updated) else { return }
+        guard history.replace(with: updated) else { return }
         celebratingGoal = false
-        if entry.index == records.indices.last {
+        if isLast {
             notifications.clear(entry.record)
             run?.separateContinuation()
             clearStop()
         }
-        records = updated
         historyEdits.append((entry, action))
     }
 
@@ -615,40 +611,12 @@ final class TimerModel {
         case .changeType: updated[entry.index] = entry.record
         case .delete: updated.insert(entry.record, at: entry.index)
         }
-        guard save(updated) else { return }
-        records = updated
+        guard history.replace(with: updated) else { return }
         historyEdits.removeLast()
     }
 
     func clearHistoryUndo() {
         historyEdits.removeAll()
-    }
-
-    private func loadHistory() {
-        do {
-            records = try store.load() + records
-            historyLoaded = true
-            historyError = nil
-        } catch {
-            historyError = "Couldn’t read session history."
-        }
-    }
-
-    private func saveHistory() {
-        if !historyLoaded { loadHistory() }
-        guard historyLoaded else { return }
-        _ = save(records)
-    }
-
-    private func save(_ history: [SessionRecord]) -> Bool {
-        do {
-            try store.save(history)
-            historyError = nil
-            return true
-        } catch {
-            historyError = "Couldn’t save session history."
-            return false
-        }
     }
 
     private func sendCompletionNotification(for record: SessionRecord, defaultSound: Bool) {
